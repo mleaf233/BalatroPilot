@@ -1,0 +1,81 @@
+[manifest]
+version = "1.0.0"
+dump_lua = true
+priority = 100
+
+[[patches]]
+[patches.module]
+source = "jimbo.lua"
+before = "main.lua"
+name = "balatropilot.jimbo"
+
+[[patches]]
+[patches.module]
+source = "snapshot.lua"
+before = "main.lua"
+name = "balatropilot.snapshot"
+
+[[patches]]
+[patches.module]
+source = "actions.lua"
+before = "main.lua"
+name = "balatropilot.actions"
+
+[[patches]]
+[patches.module]
+source = "route.lua"
+before = "main.lua"
+name = "balatropilot.route"
+
+[[patches]]
+[patches.module]
+source = "recorder.lua"
+before = "main.lua"
+name = "balatropilot.recorder"
+
+[[patches]]
+[patches.pattern]
+target = "game.lua"
+pattern = "self.GAME = saveTable and saveTable.GAME or self:init_game_object()"
+position = "after"
+match_indent = true
+payload = """
+if not saveTable then self.GAME.bp_manual = {} end
+if saveTable and not self.GAME.bp_manual and self.GAME.bn_manual then
+    self.GAME.bp_manual, self.GAME.bn_manual = self.GAME.bn_manual, nil
+end
+if saveTable and saveTable.ACTION and self.GAME.bp_manual then
+    self.GAME.bp_resume_booster = saveTable.ACTION.card
+end
+"""
+
+[[patches]]
+[patches.module]
+source = "library.lua"
+before = "main.lua"
+name = "balatropilot.library"
+
+[[patches]]
+[patches.module]
+source = "hud.lua"
+before = "main.lua"
+name = "balatropilot.hud"
+
+[[patches]]
+[patches.copy]
+target = "main.lua"
+position = "append"
+sources = ["advisor.lua"]
+
+# Keep the native selector and its save callback. Vanilla only maps four speeds to indices.
+[[patches]]
+[patches.pattern]
+target = "functions/UI_definitions.lua"
+pattern = "create_option_cycle({label = localize('b_set_gamespeed'),*"
+position = "at"
+match_indent = true
+payload = """
+create_option_cycle({label = localize('b_set_gamespeed'), scale = 0.8,
+    options = {0.5, 1, 2, 4, 8, 16, 32}, opt_callback = 'change_gamespeed',
+    current_option = ({[0.5]=1, [1]=2, [2]=3, [4]=4, [8]=5, [16]=6, [32]=7})[G.SETTINGS.GAMESPEED] or 2}),
+"""

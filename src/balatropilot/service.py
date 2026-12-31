@@ -1,0 +1,160 @@
+"""Local bridge between the Lovely HUD and the selected advisor."""
+
+import json
+import os
+import re
+import tempfile
+import threading
+import time
+import traceback
+from pathlib import Path
+
+from .registry import load_advisor
+
+
+def publish(path: Path, text: str):
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as f:
+        f.write(text)
+    tmp = Path(f.name)
+    try:
+        # LÖVE may be reading the previous file while Windows tries to replace it.
+        for attempt in range(6):
+            try:
+                tmp.replace(path)
+                break
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.015)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def process(folder: Path, policy, previous: str | None):
+    # The game writes once per stable position. A partial write is retried next tick.
+    path = folder / "request.json"
+    if not path.is_file() or path.stat().st_size > 2_000_000:
+        return previous
+    try:
+        request = json.loads(path.read_bytes())
+    except (json.JSONDecodeError, UnicodeError):
+        return previous
+    token = request.get("token") if isinstance(request, dict) else None
+    if not isinstance(token, str) or not re.fullmatch(r"[0-9-]{3,80}", token) or token == previous:
+        return previous
+    start = time.monotonic()
+    try:
+        reply = policy.advise_snapshot(
+            request["board"], request.get("rejected", ()), episode=token.rsplit("-", 1)[0]
+        )
+    except Exception as exc:
+        trace = traceback.format_exc()
+        print(trace, flush=True)
+        board = request.get("board")
+        phase = board.get("phase") if isinstance(board, dict) else None
+        scene = {
+            "blind_select": "选盲注",
+            "selecting_hand": "手牌",
+            "round_eval": "结算",
+            "shop": "商店",
+            "pack_opening": "开包",
+        }.get(phase, "牌局")
+        hint = f"{scene}分析失败，按 F9 重试"
+        if str(exc) == "仅支持普通局前八底注":
+            hint = str(exc)
+        elif str(exc) in ("incomplete deck", "incomplete unseen cards", "hand/deck mismatch"):
+            hint = "牌数尚未同步，稍后按 F9"
+        # Keep just the last failed public snapshot, even after normal play resumes.
+        diagnostic = dict(
+            time=time.strftime("%Y-%m-%d %H:%M:%S"),
+            phase=phase,
+            error=type(exc).__name__,
+            traceback=trace,
+            request=request,
+        )
+        try:
+            publish(
+                folder / "last_error.json", json.dumps(diagnostic, ensure_ascii=False, indent=2)
+            )
+        except OSError as log_error:
+            print(f"无法保存诊断：{log_error}", flush=True)
+        reply = f"Error|0|-|{hint}|-"
+    if hasattr(policy, "record"):
+        policy.record(folder, request, reply, time.monotonic() - start)
+    try:
+        latest = json.loads(path.read_bytes())
+    except (ValueError, OSError):
+        return previous
+    if not isinstance(latest, dict) or latest.get("token") != token:
+        return previous
+    publish(folder / "reply.txt", f"{token}|{reply}")
+    print(time.strftime("%H:%M:%S"), reply, flush=True)
+    return token
+
+
+def serve(folder: Path, profile):
+    folder.mkdir(parents=True, exist_ok=True)
+    # All advisors use the same mailbox. Release the lock when this process exits.
+    with (folder / "service.lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+
+            lock.seek(0)
+            try:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                raise SystemExit("已有顾问运行，请先关闭旧控制台再切换。") from None
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        publish(folder / "alive.txt", "0")
+        print(f"加载 {profile.name}  {profile.weights}", flush=True)
+        policy = load_advisor(profile)
+        try:
+            publish(folder / "mode.txt", profile.mode)
+            print(f"{profile.name} 已就绪。默认仅建议，F9 单步，F10 开关托管。", flush=True)
+            poll(folder, policy)
+        finally:
+            if hasattr(policy, "close"):
+                policy.close()
+            publish(folder / "alive.txt", "0")
+
+
+def poll(folder: Path, policy):
+    stop = threading.Event()
+    def keep_alive():
+        # Policy inference can take longer than the game's liveness
+        # window. Publish from another thread so a slow decision doesn't look
+        # like a dead advisor and cancel automatic play.
+        while not stop.is_set():
+            try:
+                publish(folder / "alive.txt", str(int(time.time())))
+            except OSError as exc:
+                print(exc, flush=True)
+            stop.wait(1)
+
+    pulse = threading.Thread(target=keep_alive, name="advisor-heartbeat", daemon=True)
+    pulse.start()
+    try:
+        poll_requests(folder, policy)
+    finally:
+        stop.set()
+        pulse.join()
+
+
+def poll_requests(folder: Path, policy):
+    last = stamp = None
+    while True:
+        try:
+            path = folder / "request.json"
+            if path.is_file():
+                changed = path.stat().st_mtime_ns
+                if changed != stamp:
+                    token = process(folder, policy, last)
+                    if token != last:
+                        last, stamp = token, changed
+        except OSError as exc:
+            print(exc, flush=True)
+            time.sleep(0.5)
+        time.sleep(0.06)

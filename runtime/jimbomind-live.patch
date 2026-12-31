@@ -1,0 +1,154 @@
+diff --git a/native/Cargo.lock b/native/Cargo.lock
+index 76a099d..1e8961c 100644
+--- a/native/Cargo.lock
++++ b/native/Cargo.lock
+@@ -134,6 +134,7 @@ dependencies = [
+  "numpy",
+  "pyo3",
+  "rayon",
++ "serde_json",
+  "sha2",
+  "sim",
+ ]
+diff --git a/native/Cargo.toml b/native/Cargo.toml
+index 6006798..ce1fb02 100644
+--- a/native/Cargo.toml
++++ b/native/Cargo.toml
+@@ -12,6 +12,7 @@ crate-type = ["cdylib", "rlib"]
+ 
+ # The game engine is the project's AnteZero fork, used as the environment only.
+ [dependencies]
++serde_json = "1"
+ sim = { git = "https://github.com/qiyi71w/antezero", rev = "87d4e9eba272127c11b2db6f1b9263d88450d36d" }
+ pyo3 = { version = "0.30", features = ["abi3-py312"] }
+ numpy = "0.30"
+diff --git a/native/src/odds.rs b/native/src/odds.rs
+index cb719e1..3416722 100644
+--- a/native/src/odds.rs
++++ b/native/src/odds.rs
+@@ -2767,6 +2767,20 @@ pub struct InRound {
+ }
+ 
+ impl InRound {
++	pub(crate) fn live_move(&self, g: &mut Game, m: &Move, w: &mut Work) -> Action {
++		if let Some(k) = usize::from(m.order).checked_sub(1) {
++			let orders = copying(g);
++			put_in_order(g, &orders[k]);
++		}
++		if !m.play {
++			pose(g, &tossing(g, m.mask));
++		}
++		let mut copy = None;
++		let view = assumed(g, &mut copy, "look");
++		let order = if m.play { line_up(view, m.mask, &[], &Luck::new(self.seed), &mut w.scratch) } else { None };
++		laid(g, m, order)
++	}
++
+ 	pub fn new(seed: u64, record: bool) -> InRound {
+ 		InRound {
+ 			seed,
+diff --git a/native/src/strategy.rs b/native/src/strategy.rs
+index 4237afb..7942cb7 100644
+--- a/native/src/strategy.rs
++++ b/native/src/strategy.rs
+@@ -1815,6 +1815,45 @@ pub struct Run {
+ const LONGEST_RUN: u32 = 1500;
+ 
+ impl Run {
++	/// Stop before every action, even if advance() would take it automatically.
++	pub(crate) fn live_view(&mut self, player: &Player, desk: &mut Desk) {
++		self.close = true;
++		if self.game.flow.phase == Phase::Round {
++			arrange(&mut self.game, &[], desk);
++			self.round = Some(InRound::new(self.next_seed(), false));
++			lay_out(&mut self.game);
++		}
++		self.look(player, desk);
++	}
++
++	/// Return the first real button press, including the layout it expects.
++	pub(crate) fn live_action(&mut self, index: usize, desk: &mut Desk) -> (Action, Option<f32>) {
++		let (act, _) = self.chosen(index);
++		let g = &mut self.game;
++		let a = match act {
++			Act::Move(m) => {
++				let a = self.round.as_ref().unwrap().live_move(g, &m, &mut desk.work);
++				return (a, m.play.then_some(m.score));
++			}
++			Act::Swap { joker, .. } => Action::SellJoker(joker),
++			Act::Game(a) => {
++				let acts = acting(g, a);
++				pose(g, &acts);
++				a
++			}
++			Act::Copy { pack, index, from, to } => {
++				let mut targets = CardMask::EMPTY;
++				targets.insert(from as usize);
++				targets.insert(to as usize);
++				if from > to {
++					g.areas.hand.cards.swap(from as usize, to as usize);
++				}
++				if pack { Action::PickPackCard { index, targets } } else { Action::UseConsumable { index, targets } }
++			}
++		};
++		(a, None)
++	}
++
+ 	pub fn new(game: Game, seed: u64) -> Run {
+ 		Run {
+ 			game,
+diff --git a/native/src/table.rs b/native/src/table.rs
+index 9523af8..f2bd864 100644
+--- a/native/src/table.rs
++++ b/native/src/table.rs
+@@ -225,6 +225,37 @@ fn tell<'py>(py: Python<'py>, ends: &[End]) -> PyResult<Bound<'py, PyDict>> {
+ 
+ #[pymethods]
+ impl Table {
++	#[staticmethod]
++	fn template(deck: &str, stake: u8) -> PyResult<String> {
++		let back = Back::from_key(deck).ok_or_else(|| PyValueError::new_err("unknown deck"))?;
++		let level = Stake::try_from(stake).map_err(|_| PyValueError::new_err("unknown stake"))?;
++		Ok(Game::new_run("ADVISOR", back, level).to_dump().to_string())
++	}
++
++	fn live_view<'py>(&mut self, py: Python<'py>, state: &str) -> PyResult<Bound<'py, PyDict>> {
++		let dump = serde_json::from_str(state).map_err(|e| PyValueError::new_err(format!("{e}")))?;
++		let mut game = Game::from_dump(&dump).map_err(|e| PyValueError::new_err(e.to_string()))?;
++		game.set_tracing(false);
++		let seat = self.seats.first_mut().ok_or_else(|| PyValueError::new_err("no seat"))?;
++		let mut run = Run::new(game, 42);
++		py.detach(|| self.threads.install(|| DESK.with_borrow_mut(|d| run.live_view(&self.player, d))));
++		seat.run = run;
++		show(py, &self.threads, &[Some(Sight::of(&seat.run))], ITEM)
++	}
++
++	fn live_action(&mut self, index: usize) -> PyResult<(String, Vec<u32>, Vec<u32>, Option<f32>)> {
++		let seat = self.seats.first_mut().ok_or_else(|| PyValueError::new_err("no seat"))?;
++		let run = &mut seat.run;
++		if !run.view.offered().any(|i| i == index) {
++			return Err(PyValueError::new_err("action unavailable"));
++		}
++		let (a, score) = self.threads.install(|| DESK.with_borrow_mut(|d| run.live_action(index, d)));
++		let areas = &run.game.areas;
++		let hand = areas.hand.cards.iter().map(|c| c.core.id).collect();
++		let jokers = areas.jokers.iter().map(|c| c.core.id).collect();
++		Ok((a.to_string(), hand, jokers, score))
++	}
++
+ 	#[new]
+ 	#[pyo3(signature = (seats, weights, first, decks, games=None, dollar=0.004, record=0.0, pause=false, deals=0))]
+ 	#[allow(clippy::too_many_arguments)]
+diff --git a/src/jimbomind/own/net.py b/src/jimbomind/own/net.py
+index efe297f..b269c6c 100644
+--- a/src/jimbomind/own/net.py
++++ b/src/jimbomind/own/net.py
+@@ -21,6 +21,8 @@ class Shape:
+ 
+ def send(x: Tensor, device: torch.device) -> Tensor:
+     """To the GPU without waiting for what it is at."""
++    if torch.device(device).type == "cpu":
++        return x.to(device)
+     return x.pin_memory().to(device, non_blocking=True)
+ 
+ 

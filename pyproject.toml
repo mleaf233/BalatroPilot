@@ -1,0 +1,29 @@
+[project]
+name = "balatropilot"
+version = "0.1.0"
+description = "Local model adapters and in-game replays for Balatro"
+requires-python = ">=3.12,<3.15"
+dependencies = []
+
+[project.optional-dependencies]
+jimbomind = ["numpy>=2", "torch>=2.9"]
+importer = ["jackdaw==1.3.0"]
+
+[dependency-groups]
+dev = ["pytest>=9.1"]
+
+[tool.uv.sources]
+jackdaw = { git = "https://github.com/TylerFlar/jackdaw-balatro.git", rev = "8a26e59a9675eb4bb63a3ae94ca9cf43f1e6e975" }
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100

@@ -1,0 +1,9 @@
+[model]
+# balatro-ai / balatro_v4_mod_bundle, EMA update 33550
+id = "U33550"
+name = "U33550"
+adapter = "balatronet"
+
+[runtime]
+home = "../balatronet"
+weights = "models/u33550/model_ema.pt"

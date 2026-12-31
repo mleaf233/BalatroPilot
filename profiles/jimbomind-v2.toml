@@ -1,0 +1,11 @@
+[model]
+id = "JimboMind-v2"
+name = "JimboMind v2"
+adapter = "jimbomind"
+
+[runtime]
+home = "../JimboMind"
+weights = "models/jimbomind-v2.pt"
+threads = 1
+startup_timeout = 30
+inference_timeout = 38
