@@ -2,11 +2,36 @@
 
 **简体中文** · [English](README.en.md)
 
-Balatro 局内回放、模型建议与自动托管。适用于 Windows，依赖 Lovely，Steamodded 可选。
+Balatro 局内回放、模型顾问与自动托管打牌。适用于 Windows，依赖 Lovely，Steamodded 可选。
 
 ![BalatroPilot 面板](docs/hud-preview.png)
 
 ## 安装
+
+### 玩家版（Windows x64）
+
+1. 在 [Releases](https://github.com/mleaf233/BalatroPilot/releases) 选择版本号以 `v` 开头的正式版，下载并完整解压 `BalatroPilot-Windows-x64.zip`，保留同目录的 `resources`，先退出游戏。
+2. 双击 `BalatroPilot.exe`。若未找到游戏，点击「选择游戏」，选中 `Balatro.exe`。
+3. 推荐选择 JimboMind v2，点击「安装并启动」。缺少 Lovely 时会先询问。首次安装 AI 需要联网，选择「仅回放」可跳过 AI 下载。
+4. 以后直接打开启动器。默认在顾问就绪后启动游戏，退出游戏后自动关闭本次顾问。取消自动启动后可从 Steam 手动打开游戏。
+
+下载慢时可勾选 **国内镜像加速**，启动器会记住选择。默认直连官方源。开启后，Python、Lovely、模型和推理运行时的 GitHub 下载优先走 gh-proxy.com，uv、PyPI 和 PyTorch 依赖优先走阿里云。镜像失败会重试官方源。通过第三方镜像下载玩家包时，请先对照 GitHub 官方发布页上的 SHA-256 校验压缩包。
+
+首次使用 AI 若提示缺少 **Visual C++ x64 运行库**，同意后启动器会从微软下载、验证签名并打开安装程序。按提示安装，若要求重启，请重启后再次打开启动器。安装时可查看步骤、已用时间和当前下载，依赖安装阶段可能需要几分钟。
+
+遇到问题可点击「修复安装」或「查看日志」。卸载模组会将其移入备份，保留设置、回放、模型和 Lovely。启动器的「检查更新」只检查正式发布，确认后打开下载页。
+
+### 构建玩家包
+
+在装有 .NET 9 SDK 和 Python 的 Windows 电脑上，从项目根目录执行 `python scripts/package_player.py`。脚本生成根目录启动器和 `dist/BalatroPilot-Windows-x64.zip`，并在临时目录验证解压、回放安装和双语界面。发行时提供完整 ZIP。
+
+### GitHub Actions 自动发布
+
+每次向 `main` 推送，最新提交通过测试和打包后，会更新同一个 [预览版](https://github.com/mleaf233/BalatroPilot/releases/tag/preview)。预览版不会占用正式版的 Latest 标记。PR 和 **Actions → Build and release → Run workflow** 手动构建仅供验证。Actions 工件保留 1 天，Release 附件不受此期限影响。
+
+确认目标提交已推送后，在该提交创建并推送稳定版本标签，例如依次执行 `git tag v0.1.0` 和 `git push origin v0.1.0`。工作流仅在构建副本中同步版本号，通过测试和校验后自动发布[正式版](https://github.com/mleaf233/BalatroPilot/releases/latest)，包含玩家包、`BalatroPilot-Mod-0.1.0.zip` 和 `SHA256SUMS.txt`。重新运行原标签的发布工作流会刷新该版本的附件和说明。其他正式版本、`runtime-v1` 和模型权重保持不变。
+
+### 源码版
 
 1. 安装 [Lovely](https://github.com/ethangreen-dev/lovely-injector)。
 2. 下载项目文件并解压。
@@ -26,14 +51,6 @@ Balatro 局内回放、模型建议与自动托管。适用于 Windows，依赖 
 | F6 / F7 | 回放库 / 当前种子路线或退出回放 |
 | F8 / F9 | 收起或展开 / 单步或重试 |
 | F10 / F11 | 托管或暂停 / 调速 |
-
-### 速度和异常恢复
-
-按 **F11** 可在慢速、标准、快速、极速、极限之间切换，自动记住上次选择。快速（Fast）沿用旧版 MAX 的节奏，局面稳定等待 150 毫秒，每 50 毫秒检查一次。极速（Turbo）分别缩短至 50 和 25 毫秒。两档都在收到建议后的下一次检查执行。极限（MAX）用于自动化测试，连续两帧局面一致后发出请求，收到有效回复时复查局面并在当帧执行。连续开局会跳过 2 秒展示，仍等待结算界面和胜局记录。游戏动画和模型推理仍需时间。设置页可查看快照耗时和上次请求到收到建议的用时。
-
-JimboMind 在同一局面最多自动重试 5 次。操作发出后若牌局长时间没有变化，先确认操作确实没有生效，再按 **F9** 重试。
-
-出现「回放未保存」时请保持游戏运行。检查磁盘和存档目录，在可操作的牌局中按 **F6** 或从设置打开回放库重试。待保存记录只保留在内存中，退出游戏会丢失。
 
 ## 语言
 

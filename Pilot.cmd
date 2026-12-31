@@ -7,6 +7,7 @@ if not exist "%PY%" (
     pushd "%~dp0" || exit /b 1
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\bootstrap.ps1" || goto setup_failed
     popd
+    set "PY=%~dp0.tools\player\Scripts\python.exe"
 )
 "%PY%" -B -X utf8 -u -m balatropilot %*
 exit /b %errorlevel%

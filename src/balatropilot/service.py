@@ -121,6 +121,8 @@ def serve(folder: Path, profile):
         try:
             publish(folder / "mode.txt", profile.mode)
             print(f"{profile.name} 已就绪。默认仅建议，F9 单步，F10 开关托管。", flush=True)
+            if os.environ.get("BP_LAUNCHER") == "1":
+                print("BP_READY", flush=True)
             poll(folder, policy)
         finally:
             if hasattr(policy, "close"):

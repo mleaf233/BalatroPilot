@@ -240,6 +240,9 @@ STANDARD_BACKS = frozenset(
 def player_view(snapshot: dict, *, v4=False) -> dict:
     """Complete the sparse JSON sent by Lua. No new run, seed or replay required."""
     v = snapshot.copy()
+    # A newly started service may read the previous advisor's last request.
+    # Jackdaw validates nested fields strictly. Strip only JimboMind extensions.
+    jm = v.pop("jm", None) is not None
     if v4:
         run = v["run"]
         if (
@@ -259,6 +262,9 @@ def player_view(snapshot: dict, *, v4=False) -> dict:
     v["blinds"] = {k: {"tag": None, "orbital_hand": None, **b} for k, b in v["blinds"].items()}
     if v["blind"]:
         v["blind"] = {"mouth_hand": None, **v["blind"]}
+        if jm:
+            for field in ("hands_sub", "discards_sub", "triggered", "prepped"):
+                v["blind"].pop(field, None)
     v["deck"] = [
         {"seal": None, "edition": None, "rank": None, "front": None, **d} for d in v["deck"]
     ]
@@ -305,6 +311,12 @@ def player_view(snapshot: dict, *, v4=False) -> dict:
                 face.update(c)
                 face["stickers"] = {"perish_tally": None, **c["stickers"]}
                 face["ability"] = {"extra": None, "forced_selection": None, **c["ability"]}
+                if jm:
+                    face.pop("times_played", None)
+                    for field in ("invis_rounds", "yorick_discards", "caino_xmult", "loyalty_remaining",
+                                  "steel_tally", "stone_tally", "driver_tally", "nine_tally",
+                                  "couponed", "played_this_ante", "to_do_poker_hand"):
+                        face["ability"].pop(field, None)
                 key, extra = c["key"], face["ability"]["extra"]
                 if key in _SEAL_EXTRA and extra is None:
                     face["ability"]["extra"] = _SEAL_EXTRA[key]
