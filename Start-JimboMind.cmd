@@ -1,3 +1,7 @@
 @echo off
-call "%~dp0launchers\Start.cmd" jimbomind-v2
-exit /b %errorlevel%
+setlocal
+chcp 65001 >nul
+cd /d "%~dp0" || exit /b 1
+title BalatroPilot JimboMind v2
+call Pilot.cmd serve --model jimbomind-v2
+if errorlevel 1 pause

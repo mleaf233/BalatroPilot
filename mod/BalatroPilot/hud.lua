@@ -92,9 +92,7 @@ function H.draw(b,resultBar)
     local showWin = not b.replay and (u33550 or jimbo) and b.config.showWin
     local showBlind = not b.replay and jimbo and b.config.showBlind
     local predictions = showWin or showBlind
-    local grpo = (b.mode or ''):match('^stellar%-26%-grpo%-r(%d+)$')
-    local trial = (grpo or b.mode=='stellar-26') and a and a.growth
-    local height = resultBar and 64 or small and (predictions and 112 or 64) or (predictions and 297 or trial and 321 or 270)
+    local height = resultBar and 64 or small and (predictions and 112 or 64) or (predictions and 297 or 270)
     local x = math.floor(math.max(0,math.min(w-unit*284,b.x and b.x*w or w-unit*302)))
     local y = math.floor(math.max(0,math.min(h-unit*(height+5),(b.y or .32)*h)))
     b.panel = {x=x,y=y,w=284*unit,h=height*unit}
@@ -145,21 +143,7 @@ function H.draw(b,resultBar)
     control('drag',0,0,122,64)
     local title = b.replay and ('回放 '..(b.route and b.route.seed or ''))
         or b.mode=='JimboMind-v2' and 'JimboMind v2'
-        or b.mode=='stellar-26-r724-compact' and 'Stellar 26 Compact R724'
-        or b.mode=='stellar-26-r805-p01' and 'Stellar 26 R805 P01'
-        or b.mode=='stellar-26-search' and 'Stellar 26 R805 Search'
         or b.mode=='human-imitation' and (a and (a.layout and '人类 · 复现' or '人类 · 推断') or '人类模仿')
-        or b.mode=='stellar-pivot' and 'Stellar Pivot'
-        or b.mode=='stellar-08' and 'Stellar 08'
-        or b.mode=='stellar-19' and 'Stellar 19'
-        or b.mode=='stellar-23b' and 'Stellar 23B'
-        or b.mode=='stellar-23d' and 'Stellar 23D'
-        or b.mode=='stellar-25-r9' and 'Stellar 25 R9'
-        or grpo and ('Stellar 26 R'..grpo)
-        or b.mode=='stellar-26' and 'Stellar 26'
-        or b.mode=='stellar-21' and 'Stellar 19 + 21'
-        or b.mode=='stellar-07' and 'Stellar 07'
-        or b.mode=='stellar-greed' and '成长 02'
         or b.mode=='nucleus-02' and '星核 02'
         or b.mode=='nucleus-01-finish' and '星核 01 末手'
         or b.mode=='nucleus-01' and '星核 01'
@@ -231,19 +215,7 @@ function H.draw(b,resultBar)
     local ratio = a and b.auto and math.min(1,b.elapsed/b.delay) or 0
     box(base,16,173,252,4,2)
     if ratio>0 then box(tint,16,173,252*ratio,4,2) end
-    if trial then
-        local gap = trial.goal-trial.after
-        local card,score,chance = '当前阵容',('%.1f万'):format(trial.after/10000),('%.1f%%'):format(trial.q)
-        if trial.key~='j_held' then
-            local ok,s = pcall(localize,{type='name_text',set='Joker',key=trial.key})
-            card = '若拿'..(ok and type(s)=='string' and s or trial.key)
-            score = ('%.1f万 → '):format(trial.before/10000)..score
-            chance = ('%.1f%% → '):format(trial.p)..chance
-        end
-        text(('%s · 余%d盲 · 目标%.0f万'):format(card,trial.remaining,trial.goal/10000),16,198,15,dim)
-        text('终局推演  '..score,16,222,16,gap<=0 and mint or gold)
-        text('预计达标率  '..chance,16,246,15,white)
-    elseif not predictions then
+    if not predictions then
         local progress=b.route and (('第 %d / %d 步'):format(b.route.index or 0,#b.route.rows)) or ''
         text(b.replay and (progress..(mobile and '' or '    F7 返回顾问')) or b.last and '上步  '..b.last
             or (mobile and '拖动标题可移动面板' or 'F7 自定义路线   ·   F8 收起'),142,198,15,dim,252,true)

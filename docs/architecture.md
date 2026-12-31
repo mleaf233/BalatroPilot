@@ -5,14 +5,14 @@
 - 游戏只加载 mod/BalatroPilot。Lovely 将 Lua 模块注册到 balatropilot 命名空间，advisor.lua 在主入口后安装回调。Steamodded 配置页和局内设置复用同一组控件。
 - snapshot.lua 生成公开局面，jimbo.lua 按需补充字段、验证卡牌重排和等待操作结果。actions.lua 供托管和回放共享，检查阶段、目标、强制选牌及按钮状态。
 - Python 入口在 src/balatropilot。registry.py 读取 profiles 和本机覆盖文件。适配器实现 advise_snapshot(board, rejected, *, episode) 和 close()，可选提供 record()。添加新引擎时在注册表加入明确的加载器，定义兼容的模式名和 Lua 侧能力。
-- JimboMind 在独立工作进程中调用 Rust 引擎和 Torch 模型。BalatroNet 适配器按需调用外部项目已有的模型加载与决策接口。每次只运行一个模型，启动锁置于数据目录。新模型采用不同的游戏动作、布局或评估字段时需要同步扩展游戏端。
+- JimboMind 在独立工作进程中调用 Rust 引擎和 Torch 模型。U33550 适配器加载安装器部署的 Jackdaw 和 balatro-ai 推理实现。每次只运行一个模型，启动锁置于数据目录。新模型采用不同的游戏动作、布局或评估字段时需要同步扩展游戏端。
 - 核心安装逻辑和回放播放器不导入推理库。可选 importer.py 仅在转换求解器 JSON 时需要 Jackdaw。
 
 ## 文件通信
 
 继续读写旧版兼容格式，数据根目录名改为 BalatroPilot。Lua 向 request.json 写入 token、board 和可选的 rejected 数组。token 标记当前请求，末段之前为本局标识。Python 忽略未写完的 JSON，发布前再检查一次请求号，Lua 也只读取匹配请求号的回复。alive.txt 用独立线程更新，mode.txt 在策略加载成功后写入。
 
-reply.txt 依次包含请求号、动作、对象索引、手牌位置、牌型和预估分数，字段间用竖线分割。对象和手牌从 1 开始，0 表示没有对象，短横线表示缺省。JimboMind 使用 L 后缀携带手牌和小丑牌的目标顺序。U33550 沿用 `|V4|` 后缀携带千分制通关预测，部分 Stellar 模型使用 G26 后缀。解析动作时只接受允许的动作类型。
+reply.txt 依次包含请求号、动作、对象索引、手牌位置、牌型和预估分数，字段间用竖线分割。对象和手牌从 1 开始，0 表示没有对象，短横线表示缺省。JimboMind 使用 L 后缀携带手牌和小丑牌的目标顺序。U33550 沿用 `|V4|` 后缀携带千分制通关预测，解析动作时只接受允许的动作类型。
 
 ## U33550
 

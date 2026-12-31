@@ -57,7 +57,11 @@ def profiles(directory=None):
         if info["adapter"] == "jimbomind" and info["id"] != "JimboMind-v2":
             raise ValueError("当前游戏端仅接受 JimboMind-v2 的牌序和重试协议")
         prefix = info["adapter"].upper()
-        home = (ROOT / os.getenv(f"{prefix}_HOME", runtime["home"])).resolve()
+        installed = ROOT / "runtime" / "installed" / key
+        default_home = runtime["home"]
+        if (installed / ".ready").is_file() and default_home in ("../JimboMind", "../balatronet"):
+            default_home = str(installed)
+        home = (ROOT / os.getenv(f"{prefix}_HOME", default_home)).resolve()
         weights = runtime["weights"]
         if info["adapter"] == "jimbomind":
             weights = os.getenv("JIMBOMIND_MODEL", weights)

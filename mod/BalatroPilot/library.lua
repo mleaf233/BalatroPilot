@@ -24,7 +24,7 @@ local function stakeName(r)
     local s=G.P_CENTER_POOLS.Stake[r.stake]
     return s and label('Stake',s.key) or ('注级 '..r.stake)
 end
-local models={['JimboMind-v2']='JimboMind v2',['stellar-26-r805-p01']='Stellar 26 R805 P01',
+local models={['JimboMind-v2']='JimboMind v2',
     U33550='U33550',mixed='多模型'}
 local function tile(r)
     if not r then return col({},5.05) end

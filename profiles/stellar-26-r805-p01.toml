@@ -1,8 +1,0 @@
-[model]
-id = "stellar-26-r805-p01"
-name = "Stellar 26 R805 P01"
-adapter = "balatronet"
-
-[runtime]
-home = "../balatronet"
-weights = "models/stellar-26/cloud/stellar26-R805-p01.pt"

@@ -2,9 +2,10 @@
 setlocal
 set "PYTHONPATH=%~dp0src"
 set "PY=%~dp0.venv\Scripts\python.exe"
+if exist "%~dp0.tools\player\Scripts\python.exe" set "PY=%~dp0.tools\player\Scripts\python.exe"
 if not exist "%PY%" (
     pushd "%~dp0" || exit /b 1
-    uv sync --locked --extra jimbomind --no-dev || goto setup_failed
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\bootstrap.ps1" || goto setup_failed
     popd
 )
 "%PY%" -B -X utf8 -u -m balatropilot %*

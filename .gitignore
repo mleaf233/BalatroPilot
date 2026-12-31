@@ -19,3 +19,6 @@ profiles/*.local.toml
 *.zip
 runs/
 *.tmp
+
+/runtime/installed/
+/.tools/
