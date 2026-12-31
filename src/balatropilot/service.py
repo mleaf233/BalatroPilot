@@ -30,7 +30,7 @@ def publish(path: Path, text: str):
         tmp.unlink(missing_ok=True)
 
 
-def process(folder: Path, policy, previous: str | None):
+def process(folder: Path, policy, previous: str | None, *, on_request=None):
     # The game writes once per stable position. A partial write is retried next tick.
     path = folder / "request.json"
     if not path.is_file() or path.stat().st_size > 2_000_000:
@@ -42,6 +42,8 @@ def process(folder: Path, policy, previous: str | None):
     token = request.get("token") if isinstance(request, dict) else None
     if not isinstance(token, str) or not re.fullmatch(r"[0-9-]{3,80}", token) or token == previous:
         return previous
+    if on_request is not None:
+        on_request(request)
     start = time.monotonic()
     try:
         reply = policy.advise_snapshot(
@@ -60,7 +62,9 @@ def process(folder: Path, policy, previous: str | None):
             "pack_opening": "开包",
         }.get(phase, "牌局")
         hint = f"{scene}分析失败，按 F9 重试"
-        if str(exc) == "仅支持普通局前八底注":
+        if isinstance(exc, (TimeoutError, EOFError, BrokenPipeError)):
+            hint = "推理进程中断，重试将重新加载"
+        elif str(exc) == "仅支持普通局前八底注":
             hint = str(exc)
         elif str(exc) in ("incomplete deck", "incomplete unseen cards", "hand/deck mismatch"):
             hint = "牌数尚未同步，稍后按 F9"
@@ -79,15 +83,18 @@ def process(folder: Path, policy, previous: str | None):
         except OSError as log_error:
             print(f"无法保存诊断：{log_error}", flush=True)
         reply = f"Error|0|-|{hint}|-"
-    if hasattr(policy, "record"):
-        policy.record(folder, request, reply, time.monotonic() - start)
+    duration = time.monotonic() - start
     try:
         latest = json.loads(path.read_bytes())
     except (ValueError, OSError):
-        return previous
+        latest = None
     if not isinstance(latest, dict) or latest.get("token") != token:
+        if hasattr(policy, "discard_snapshot"):
+            policy.discard_snapshot()
         return previous
     publish(folder / "reply.txt", f"{token}|{reply}")
+    if hasattr(policy, "record"):
+        policy.record(folder, request, reply, duration)
     print(time.strftime("%H:%M:%S"), reply, flush=True)
     return token
 
@@ -145,16 +152,24 @@ def poll(folder: Path, policy):
 
 def poll_requests(folder: Path, policy):
     last = stamp = None
+    active_until = 0
+    interval = 0.02
+
+    def select_interval(request):
+        nonlocal interval
+        interval = 0.004 if request.get("max_speed") is True else 0.02
+
     while True:
         try:
             path = folder / "request.json"
             if path.is_file():
                 changed = path.stat().st_mtime_ns
                 if changed != stamp:
-                    token = process(folder, policy, last)
+                    token = process(folder, policy, last, on_request=select_interval)
                     if token != last:
+                        active_until = time.monotonic() + 2
                         last, stamp = token, changed
         except OSError as exc:
             print(exc, flush=True)
             time.sleep(0.5)
-        time.sleep(0.06)
+        time.sleep(interval if time.monotonic() < active_until else 0.1)

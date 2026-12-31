@@ -1,4 +1,5 @@
 local A = require('balatropilot.actions')
+local L = require('balatropilot.locale')
 local H = {}
 local labels = {SelectBlind='挑战盲注', SkipBlind='跳过盲注', RerollBoss='重掷首领',
     CashOut='兑现奖励', NextRound='离开商店', Reroll='刷新商店', SkipPack='跳过卡包',
@@ -8,13 +9,15 @@ local labels = {SelectBlind='挑战盲注', SkipBlind='跳过盲注', RerollBoss
     SwapHandLeft='手牌左移', SwapHandRight='手牌右移',
     PlayHand='出牌', Discard='弃牌'}
 local slot = {Small='小盲注', Big='大盲注', Boss='首领盲注'}
-local speeds = {'慢速','标准','快速'}
+local speeds = {'慢速','标准','快速','极速','极限'}
 local phases = {shop='商店', blind_select='选盲注', round_eval='结算', pack_opening='开包', selecting_hand='牌桌'}
 local suits = {Spades='黑桃', Diamonds='方片', Clubs='梅花', Hearts='红桃'}
+local english_suits = {Spades='Spades', Diamonds='Diamonds', Clubs='Clubs', Hearts='Hearts'}
 local function name(c)
-    if c.facing=='back' then return '暗牌' end
+    if c.facing=='back' then return L.is_chinese() and '背面牌' or 'Face-down card' end
     if c.base and c.base.suit and c.config.center.key ~= 'm_stone' then
-        return suits[c.base.suit] .. (({Ace='A', King='K', Queen='Q', Jack='J'})[c.base.value] or c.base.value)
+        local suit = L.is_chinese() and suits[c.base.suit] or english_suits[c.base.suit]
+        return suit .. ' ' .. (({Ace='Ace', King='King', Queen='Queen', Jack='Jack'})[c.base.value] or c.base.value)
     end
     local center = c.config.center
     local ok,s = pcall(localize,{type='name_text',set=center.set,key=center.key})
@@ -30,7 +33,7 @@ function H.describe(a)
             local gap = g.blind.chips - g.chips - a.estimate
             detail = '预估 +'..a.estimate..(gap<=0 and '   可过关' or '   还差 '..gap)
         elseif k=='Discard' then detail = '保留 '..(#G.hand.cards - #a.ids)..' 张，重抽 '..#a.ids..' 张'
-        else detail = '有暗牌，不估分' end
+        else detail = '有背面牌，不估分' end
     elseif c then
         detail = name(c)
         if k:find('^Sell') then detail=detail..'    +$'..c.sell_cost
@@ -103,7 +106,7 @@ function H.draw(b,resultBar)
     g.translate(x,y)
     g.scale(unit,unit)
     local function text(value,x,y,size,col,max,centered,face,raised)
-        local s = tostring(value)
+        local s = tostring(L(value))
         face = face or font
         local width = face:getWidth(s)
         local z = math.min(size/32,(max or 252)/math.max(1,width))
@@ -123,7 +126,7 @@ function H.draw(b,resultBar)
     end
     local mx,my
     if not mobile and love.mouse and love.window.hasFocus() then mx,my=love.mouse.getPosition() end
-    local function button(key,left,top,bw,colour,label,disabled)
+    local function button(key,left,top,bw,colour,label,disabled,shortcut)
         control(key,left,top,bw,48,disabled)
         local r=b.controls[key]
         local hover=mx and mx>=r.x and mx<r.x+r.w and my>=r.y and my<r.y+r.h
@@ -134,7 +137,11 @@ function H.draw(b,resultBar)
         box(disabled and edge or colour,left,top+offset,bw,44,7)
         if hover and not disabled then box({1,1,1,.12},left,top+offset,bw,44,7) end
         local cy=top+22+offset
-        if label then text(label,left+bw/2,cy,17,disabled and dim or white,bw-12,true,nil,true) end
+        if label then
+            local hotkey=shortcut and not mobile
+            text(label,left+bw/2,cy-(hotkey and 7 or 0),17,disabled and dim or white,bw-10,true,nil,true)
+            if hotkey then text(shortcut,left+bw/2,cy+11,15,dim,bw-12,true,pixel) end
+        end
         return cy
     end
     box(shadow,0,5,284,height,12)
@@ -152,13 +159,17 @@ function H.draw(b,resultBar)
     text(title,12,20,ascii and 23 or 16,white,106,false,ascii and pixel or font,true)
     local status=b.replay and (b.auto and '播放中' or '已暂停') or b.loop and '持续托管'
         or b.auto and (love.window.hasFocus() and '托管中' or '后台托管') or (not b.mode and '离线' or '顾问')
+    if not L.is_chinese() then
+        if status=='持续托管' then status='循环'
+        elseif status=='后台托管' then status='后台' end
+    end
     local light=b.auto and mint or gold
     box(light,13,40,9,9,2)
     text(status,28,44,15,light,62)
     if not mobile then text(not b.mode and not b.auto and 'F6' or 'F10',93,44,17,dim,25,false,pixel) end
     local retry = b.error or (b.route and b.route.blocked) or b.jmWarned
     local library = not b.mode and not b.auto and not b.replay
-    local locked = not b.auto and (G.deck_preview or G.GAME.won or G.STATE==G.STATES.GAME_OVER
+    local locked = not b.auto and (b.jmWarned or G.deck_preview or G.GAME.won or G.STATE==G.STATES.GAME_OVER
         or (b.replay and not b.route) or (b.route and b.route.blocked))
     local cy=button(library and 'f6' or 'f10',122,8,104,b.auto and red or palette.BLUE,nil,locked)
     local fg=locked and dim or white
@@ -185,8 +196,11 @@ function H.draw(b,resultBar)
         local both = showWin and showBlind
         local function rate(label,value,x,width)
             local col = a and mint or dim
-            text(label,x,y+15,16,dim,50)
-            text(value and ('%.1f%%'):format(value/10) or '--',x+54,y+15,both and 18 or 22,col,width-54)
+            local english=not L.is_chinese()
+            local offset=english and not both and 106 or 54
+            if english and both then label=label=='胜率' and '通关' or '过盲' end
+            text(label,x,y+15,16,dim,offset-4)
+            text(value and ('%.1f%%'):format(value/10) or '--',x+offset,y+15,both and 18 or 22,col,width-offset)
             box(ink,x,y+33,width,5,2)
             if value and value>0 then box(col,x,y+33,width*value/1000,5,2) end
         end
@@ -202,28 +216,37 @@ function H.draw(b,resultBar)
         end
     end
     if small then return end
-    local stats = '底注 '..gme.round_resets.ante..' / 8    '..(phases[b.phase] or '等待')..'    $'..gme.dollars
-    if b.phase=='selecting_hand' and gme.blind then
-        stats = '底注 '..gme.round_resets.ante..'    '..gme.chips..' / '..gme.blind.chips..' 分'
+    local stats
+    if L.is_chinese() then
+        stats = '底注 '..gme.round_resets.ante..' / 8    '..(phases[b.phase] or '等待')..'    $'..gme.dollars
+        if b.phase=='selecting_hand' and gme.blind then
+            stats = '底注 '..gme.round_resets.ante..'    '..gme.chips..' / '..gme.blind.chips..' 分'
+        end
+    else
+        stats = 'Ante '..gme.round_resets.ante..' / 8    '..L(phases[b.phase] or '等待')..'    $'..gme.dollars
+        if b.phase=='selecting_hand' and gme.blind then
+            stats = 'Ante '..gme.round_resets.ante..'    '..gme.chips..' / '..gme.blind.chips..' pts'
+        end
     end
     if G.SETTINGS.GAMESPEED > 4 then stats = stats..'    '..G.SETTINGS.GAMESPEED..'×' end
     box(edge,8,64,268,35,6)
-    text(stats,142,81,17,white,250,true)
+    text(b.unsaved and '回放未保存，打开回放库重试' or stats,142,81,17,b.unsaved and red or white,250,true)
     box(ink,8,104,268,79,7)
     text(a and a.title or b.status,142,126,24,a and tint or white,248,true,nil,true)
     text(a and a.detail or b.hint or '等待牌桌稳定',142,155,17,dim,248,true)
-    local ratio = a and b.auto and math.min(1,b.elapsed/b.delay) or 0
+    local ratio = a and b.auto and (b.delay==0 and 1 or math.min(1,b.elapsed/b.delay)) or 0
     box(base,16,173,252,4,2)
     if ratio>0 then box(tint,16,173,252*ratio,4,2) end
     if not predictions then
         local progress=b.route and (('第 %d / %d 步'):format(b.route.index or 0,#b.route.rows)) or ''
-        text(b.replay and (progress..(mobile and '' or '    F7 返回顾问')) or b.last and '上步  '..b.last
+        local last=b.last and (L(b.last.title)..'  '..L(b.last.detail))
+        text(b.replay and (progress..(mobile and '' or '    F7 返回顾问')) or last and '上步  '..last
             or (mobile and '拖动标题可移动面板' or 'F7 自定义路线   ·   F8 收起'),142,198,15,dim,252,true)
     end
     local footer=height-56
-    button('settings',8,footer,68,palette.GREY,'设置')
-    button('f9',82,footer,90,palette.BLUE,(retry and '重试' or '单步')..(mobile and '' or ' F9'),
-        G.deck_preview or (not retry and not a))
-    button('f11',178,footer,98,palette.ORANGE,speeds[b.speed]..(mobile and '' or ' F11'))
+    button('settings',8,footer,84,palette.GREY,'设置')
+    button('f9',98,footer,86,palette.BLUE,retry and '重试' or '单步',
+        G.deck_preview or (not retry and not a),'F9')
+    button('f11',190,footer,86,palette.ORANGE,speeds[b.speed],false,'F11')
 end
 return H

@@ -97,23 +97,50 @@ local function wrap(name,original)
         return finish(original(...))
     end
 end
-local function save(g,rows,model)
+-- Keep an immutable copy across run changes, without holding the game object.
+local pending={}
+local function freeze(g,rows,model)
     local seed,err=R.seed(g,true)
     assert(seed,err)
     local back=g.selected_back.effect.center.key
     assert(back:match('^b_[%w_]+$') and g.stake>=1 and g.stake<=8,'unsupported deck or stake')
-    local fs=love.filesystem
-    assert(fs.createDirectory('BalatroPilot/routes'))
     assert(not model or model:match('^[%w_%-]+$'),'invalid model')
     local source=model and 'ai-'..model or 'manual'
     local prefix=folder..source..'-'..seed..'-'..os.date('%Y%m%d%H%M%S')..'-'
-    local n=1
-    while fs.getInfo(prefix..n..'.tsv') do n=n+1 end
-    local path=prefix..n..'.tsv'
     local header=table.concat({'BNR2',seed,back,g.stake,#rows},'\t')
-    local ok,problem=fs.write(path,header..'\n'..table.concat(rows,'\n')..'\n')
-    if not ok then fs.remove(path) error(problem or 'write failed') end
-    print('[BalatroPilot] Saved win '..path..' ('..#rows..' steps)')
+    return {prefix=prefix,data=header..'\n'..table.concat(rows,'\n')..'\n',tries=0}
+end
+local function writeWin(item)
+    local fs=love.filesystem
+    assert(fs.createDirectory('BalatroPilot/routes'))
+    local n=1
+    while fs.getInfo(item.prefix..n..'.tsv') do n=n+1 end
+    local path=item.prefix..n..'.tsv'
+    local ok,problem=fs.write(path,item.data)
+    if not ok then
+        if fs.getInfo(path) then fs.remove(path) end
+        error(problem or 'write failed')
+    end
+    print('[BalatroPilot] Saved win '..path)
+end
+-- The library button can retry failed writes after the automatic retry limit.
+function M.flush(manual)
+    if #pending==0 then return end
+    local now=love.timer and love.timer.getTime() or os.time()
+    for i=#pending,1,-1 do
+        local item=pending[i]
+        if manual or not item.due or now>=item.due then
+            local ok,err=pcall(writeWin,item)
+            if ok then
+                table.remove(pending,i)
+            else
+                item.tries=item.tries+1
+                item.due=item.tries>=4 and math.huge or now+2^(item.tries-1)
+                print('[BalatroPilot] Replay save failed: '..tostring(err))
+            end
+        end
+    end
+    M.unsaved=#pending>0
 end
 function M.update()
     if not G or not G.FUNCS then return end
@@ -124,13 +151,15 @@ function M.update()
         end
         M.bound=G.FUNCS
     end
+    M.flush()
     local rows=eligible()
     if not rows or not G.GAME.won or not G.GAME.win_notified then return end
-    local model=G.GAME.bp_ai
-    M.cancel()
     if #rows>0 then
-        local ok,err=pcall(save,G.GAME,rows,model)
-        if not ok then report(err) end
+        local ok,item=pcall(freeze,G.GAME,rows,G.GAME.bp_ai)
+        if not ok then report(item) return end
+        pending[#pending+1]=item
     end
+    M.cancel()
+    M.flush()
 end
 return M

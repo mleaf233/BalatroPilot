@@ -1,10 +1,11 @@
 -- Native pause overlay. Only the selected replay is read in full.
 local R=require('balatropilot.route')
+local T=require('balatropilot.locale')
 local L={}
 local pageSize=8
 
 local function text(value,size,colour)
-    return {n=G.UIT.T,config={text=value,scale=size,colour=colour or G.C.WHITE,shadow=true}}
+    return {n=G.UIT.T,config={text=T(value),scale=size,colour=colour or G.C.WHITE,shadow=true}}
 end
 local function row(nodes,padding,height)
     return {n=G.UIT.R,config={align='cm',padding=padding or .06,minh=height},nodes=nodes}
@@ -13,7 +14,7 @@ local function col(nodes,width)
     return {n=G.UIT.C,config={align='cm',minw=width,maxw=width},nodes=nodes}
 end
 local function button(label,key,width,colour,ref)
-    return UIBox_button{label={label},col=true,button=key,colour=colour,ref_table=ref,
+    return UIBox_button{label={T(label)},col=true,button=key,colour=colour,ref_table=ref,
         minw=width,minh=.68,scale=.34,shadow=true,focus_args={nav='wide'}}
 end
 local function label(set,key)
@@ -53,7 +54,7 @@ function L.open(play,returnTo)
     local function show(contents,back)
         local def=create_UIBox_generic_options{contents=contents,padding=.08,
             back_func=back or returnTo,
-            back_label=back and '返回列表' or returnTo and '返回设置' or '返回牌局'}
+            back_label=T(back and '返回列表' or returnTo and '返回设置' or '返回牌局')}
         local redraw=G.OVERLAY_MENU
         if redraw and G.CONTROLLER.text_input_id=='bp_seed' then
             G.CONTROLLER.text_input_hook,G.CONTROLLER.text_input_id=nil,nil
@@ -79,7 +80,7 @@ function L.open(play,returnTo)
         local body={
             row({text('种子回放',.56,G.C.GOLD),text(('  %d / %d 条'):format(#matches,#list),.32)}),
             row({create_text_input{id='bp_seed',ref_table=state,ref_value='query',max_length=8,
-                    w=4,all_caps=true,prompt_text='输入部分种子',colour=G.C.BLACK,text_scale=.38,
+                    w=4,all_caps=true,prompt_text=T('输入部分种子'),colour=G.C.BLACK,text_scale=.38,
                     callback=f.bp_search},
                 button('搜索','bp_search',1.8,G.C.GREEN),
                 button('清空','bp_clear',1.55,G.C.GREY),

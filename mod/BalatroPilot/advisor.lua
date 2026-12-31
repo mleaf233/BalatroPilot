@@ -5,14 +5,22 @@ do
         local A = require('balatropilot.actions')
         local H = require('balatropilot.hud')
         local J = require('balatropilot.jimbo')
+        local L = require('balatropilot.locale')
         local fs, clock = love.filesystem, love.timer.getTime
         local dir = 'BalatroPilot/'
-        local speeds = {3.5,1.8,.55}
+        -- Fast retains the former Max cadence. Turbo shortens the observation
+        -- window but still gives the HUD a frame before dispatch.
+        local speeds = {3.5,1.8,0,0,0}
+        local pollInterval = {.12,.12,.05,.025}
+        local settleTime = {.32,.32,.15,.05}
+        local speedFile=dir..'speed.txt'
+        local speed=tonumber(fs.read(speedFile) or '')
+        if not speeds[speed] then speed=2 end
         -- Let brief Windows scheduling or inference stalls recover without
         -- cancelling an otherwise safe, still-pending decision.
         local heartbeatGrace, decisionTimeout = 15,45
-        local stalledActionTimeout, maxStalledActionRetries = 8,2
-        local b = {auto=false, speed=2, delay=speeds[2], elapsed=0, status='等待牌桌'}
+        local stalledActionTimeout = 8
+        local b = {auto=false, speed=speed, delay=speeds[speed], elapsed=0, status='等待牌桌'}
         local configFile = dir..'continuous.txt'
         local config = {continuous=fs.read(configFile)=='1'}
         config.showWin=fs.read(dir..'showWin.txt')=='1'
@@ -67,22 +75,30 @@ do
             end
             local recentWins = 0
             for _,win in ipairs(recent) do recentWins = recentWins+win end
-            local function row(label,n,w)
-                local rate = n>0 and ('%.1f%%'):format(100*w/n) or '--'
-                local text = ('%s    %d 胜  %d 负    %s'):format(label,w,n-w,rate)
-                return {n=G.UIT.R,config={align='cm',padding=0.06},nodes={
-                    {n=G.UIT.T,config={text=text,scale=0.32,colour=G.C.UI.TEXT_LIGHT}}
+            local function metric(label,n,w)
+                local rate=n>0 and ('%.1f%%'):format(100*w/n) or '--'
+                local record=(L.is_chinese() and '%d 胜  %d 负' or '%d W  %d L'):format(w,n-w)
+                local function line(text,scale,colour)
+                    return {n=G.UIT.R,config={align='cm',padding=.01},nodes={
+                        {n=G.UIT.T,config={text=text,scale=scale,colour=colour or G.C.UI.TEXT_LIGHT}}
+                    }}
+                end
+                return {n=G.UIT.C,config={align='cm',minw=3.2,padding=.04,r=.12,colour=G.C.BLACK},nodes={
+                    line(L(label),.26),line(rate,.39,G.C.GOLD),line(record,.25)
                 }}
             end
-            local warning = historyError
+            local warning=historyError
             if not data and fs.getInfo and fs.getInfo(historyFile) then warning='历史记录读取失败' end
-            return {n=G.UIT.R,config={align='cm',padding=0.12},nodes={
+            return {n=G.UIT.R,config={align='cm',padding=.035},nodes={
                 {n=G.UIT.R,config={align='cm'},nodes={
-                    {n=G.UIT.T,config={text=warning or '托管历史胜率',scale=0.4,colour=G.C.UI.TEXT_LIGHT}}
+                    {n=G.UIT.T,config={text=L(warning or '托管历史胜率'),scale=.32,
+                        colour=warning and G.C.RED or G.C.UI.TEXT_LIGHT}}
                 }},
-                row('全部对局',total,wins),
-                row('最近 '..#recent..' 局',#recent,recentWins),
-                row('同模型、牌组和注级',matched,matchedWins)
+                {n=G.UIT.R,config={align='cm',padding=.08},nodes={
+                    metric('全部对局',total,wins),
+                    metric('最近 '..#recent..' 局',#recent,recentWins),
+                    metric('同模型、牌组和注级',matched,matchedWins)
+                }}
             }}
         end
         local session = os.time()..'-'..math.floor(clock()*1000000)..'-'
@@ -104,7 +120,6 @@ do
             end
             J.reset(b)
             b.played = false
-            b.stalledActionRetries = 0
             b.menuAt = nil
             b.auto,b.loop,b.step,b.restart,b.resultAt = false,false,false,nil,nil
         end
@@ -112,9 +127,14 @@ do
             stop(reason or status)
             clear(status,hint)
         end
+        local function retry(err,reject)
+            if J.retry(b,clear,err,reject) then return end
+            b.error=true
+            pause('重试次数已用完','检查牌局后按 F9 重试',err)
+        end
         local function failed(err)
-            if J.active(b) and b.auto and not b.restart then
-                J.retry(b,clear,err)
+            if J.active(b) and b.auto and not b.restart and not b.sent then
+                retry(err)
                 return
             end
             print('[BalatroPilot] '..tostring(err))
@@ -148,6 +168,7 @@ do
         local function openLibrary(back)
             if b.restart or (not back and blocked()) then return end
             pause('选择回放')
+            if recorder and recorder.flush then recorder.flush(true) end
             local ok,err=pcall(function() require('balatropilot.library').open(playRoute,back) end)
             if not ok then failed(err) end
         end
@@ -171,6 +192,7 @@ do
                 if active() or b.run then runNumber=runNumber+1 end
                 b.recorded,b.played,b.previewAt = false,false,nil
                 b.replay,b.route,b.routeError,b.usedRoute = nil,nil,nil,nil
+                b.restartedPos,b.captureMs,b.replyMs,b.checkedAt=nil,nil,nil,nil
                 b.run,b.last,b.sent,b.error,b.phase = active() and G.GAME or nil,nil,nil,nil,nil
                 b.forecast,b.delta,b.blindRate,b.forecastPos = nil,nil,nil,nil
                 if restart and restart.route then
@@ -218,18 +240,37 @@ do
                 if b.sent then b.sentAt = b.sentAt + (now - b.previewAt) end
                 b.previewAt = nil
             end
-            if now < nextPoll then return end
-            nextPoll = now + .12
+            -- Max is frame-driven. The normal timer may still be pending when
+            -- F10 starts a run or F11 changes speed.
+            local maxMode=b.auto and b.speed==5
+            if not maxMode and now < nextPoll then return end
+            local cadence=b.auto and b.speed or 2
+            nextPoll = maxMode and now or now + pollInterval[cadence]
             local g = G.GAME
             local center = g.selected_back and g.selected_back.effect and g.selected_back.effect.center
             if b.replay and not b.route then pause('路线未加载',b.routeError) return end
-            local heartbeat = not b.replay and tonumber((fs.read(dir..'alive.txt') or ''))
-            local mode = b.replay and 'route' or (fs.read(dir..'mode.txt') or ''):match('^%s*(%S+)%s*$')
-            mode = modelId(mode)
+            -- Recheck service identity before any possible dispatch.
+            local reply
+            if maxMode and b.token and not b.move and not ending then
+                reply=fs.read(dir..'reply.txt') or ''
+            end
+            local ready=reply and reply:sub(1,#b.token+1)==b.token..'|'
+            local dispatch=ready or b.step or (b.move and b.auto and now-b.shown>=b.delay)
+            if not b.replay and (dispatch or not b.checkedAt or now-b.checkedAt>=.35) then
+                b.heartbeat=tonumber((fs.read(dir..'alive.txt') or ''))
+                b.serviceMode=modelId((fs.read(dir..'mode.txt') or ''):match('^%s*(%S+)%s*$'))
+                b.checkedAt=now
+            end
+            local heartbeat,mode=b.heartbeat,b.replay and 'route' or b.serviceMode
             -- The service publishes its model ID only after the policy has loaded.
             if not b.replay and (not heartbeat or math.abs(os.time()-heartbeat) > heartbeatGrace
                 or not mode or mode=='route' or not mode:match('^[%w_%-]+$')) then
                 if b.auto and J.active(b) then
+                    if b.jmOffline and now-b.jmOffline>=60 then
+                        b.error=true
+                        pause('顾问离线','检查服务后按 F9 重试')
+                        return
+                    end
                     J.offline(b,now,clear)
                     return
                 end
@@ -237,6 +278,7 @@ do
                 pause('本地回放','点「回放」浏览，或启动模型服务') return
             end
             if b.mode ~= mode then
+                b.restartedPos,b.replyMs=nil,nil
                 if b.mode then
                     pause('顾问已切换')
                     b.sent,b.jmEffect,b.jmWarned=nil,nil,nil
@@ -258,8 +300,14 @@ do
                     else pause('已暂停') end
                     return
                 end
+                if recorder and recorder.unsaved then
+                    pause('回放未保存','检查磁盘后打开回放库重试')
+                    return
+                end
+                -- Let the recorder freeze the winning run before starting another.
+                if maxMode and recorder and recorder.enabled and g.won and g.bp_manual then return end
                 b.resultAt = b.resultAt or now
-                if now - b.resultAt < 2 then return end
+                if not maxMode and now - b.resultAt < 2 then return end
                 b.resultAt = nil
                 b.restart = {deadline=now+15,deck=g.selected_back.name,stake=g.stake}
                 G.FUNCS.exit_overlay_menu()
@@ -272,12 +320,31 @@ do
                 clear('等待动画')
                 return
             end
+            -- Only throttle waiting states. Always recheck before dispatch.
+            if b.position and b.capturedPhase==phase and not b.step and not b.sent then
+                if b.move and not b.auto and now-b.capturedAt<.35 then return end
+                if b.move and b.auto and now-b.shown<b.delay and now-b.capturedAt<.3 then
+                    b.elapsed=now-b.shown
+                    return
+                end
+                if b.token and not b.move and now-b.capturedAt<.35 then
+                    reply=reply or fs.read(dir..'reply.txt') or ''
+                    if reply:sub(1,#b.token+1)~=b.token..'|' then return end
+                end
+            end
+            b.capturedAt,b.capturedPhase=clock(),phase
             local board = S.snapshot(phase)
             if J.active(b) then
                 J.capture(board)
-                if J.waitForEffect(b,board,S.json,now,clear) then return end
+                if J.waitForEffect(b,board,S.json,now,clear) then
+                    if b.jmWarned and b.auto then
+                        pause('等待操作生效','确认未生效后点「重试」','unconfirmed action')
+                    end
+                    return
+                end
             end
             local pos = S.json(board)
+            b.captureMs=(clock()-b.capturedAt)*1000
             if J.active(b) then J.observe(b,pos) end
             if b.route and b.route.blocked then
                 if b.route.blocked==pos then
@@ -288,29 +355,22 @@ do
             end
             if pos == b.sent then
                 if now - b.sentAt > stalledActionTimeout then
-                    b.stalledActionRetries = b.stalledActionRetries or 0
-                    if b.auto and b.stalledActionRetries < maxStalledActionRetries then
-                        b.stalledActionRetries = b.stalledActionRetries + 1
-                        b.sent,b.sentAt = nil,nil
-                        b.status = '牌局未推进，重新分析 '
-                            ..b.stalledActionRetries..'/'..maxStalledActionRetries
-                        b.hint = '正在检查当前局面并恢复托管'
-                        print('[BalatroPilot] action did not advance; reanalyzing '
-                            ..b.stalledActionRetries..'/'..maxStalledActionRetries)
-                    else
-                        failed('action did not advance')
-                    end
+                    -- A slow callback may already have consumed the purchase.
+                    b.error=true
+                    pause('等待操作生效','确认未生效后点「重试」','action did not advance')
                 end
                 return
             end
-            if b.sent then b.stalledActionRetries = 0 end
             b.sent = nil
+            if b.restartedPos~=pos then b.restartedPos=nil end
             if b.position ~= pos then
                 clear('观察中')
                 b.position,b.since = pos,now
                 return
             end
-            if now-b.since < .32 then return end
+            -- The preceding return already guarantees two matching snapshots
+            -- on separate updates. Max needs no additional wall-clock delay.
+            if not maxMode and now-b.since < settleTime[cadence] then return end
             if not b.replay and not b.token then
                 serial = serial+1
                 b.token = session..runNumber..'-'..serial
@@ -319,6 +379,7 @@ do
                     b.jmRecheck,b.jmRejected=nil,{}
                 end
                 local extra=J.active(b) and ',"rejected":'..S.json(b.jmRejected) or ''
+                if maxMode then extra=extra..',"max_speed":true' end
                 assert(fs.write(dir..'request.json','{"token":"'..b.token..'","board":'..pos..extra..'}'))
                 return
             end
@@ -341,7 +402,7 @@ do
                     end
                     b.usedRoute,b.route.warning=true,nil
                 else
-                    local reply=fs.read(dir..'reply.txt') or ''
+                    reply=reply or fs.read(dir..'reply.txt') or ''
                     a,err=A.parse(reply,b.token,phase)
                     if a and J.active(b) then
                         b.jmToken,b.jmAction,b.jmReply=b.token,a.kind,(reply:sub(#b.token+2):gsub('|JM|%d+|%d+$',''))
@@ -356,7 +417,10 @@ do
                     end
                 end
                 if err then
-                    if J.active(b) and b.auto then J.retry(b,clear,err)
+                    if J.active(b) and b.auto and err~='仅支持普通局前八底注' then retry(err)
+                    elseif b.auto and err=='推理进程中断，重试将重新加载' and not b.restartedPos then
+                        b.restartedPos=pos
+                        clear('重新加载模型')
                     else b.error=true pause('分析已暂停',err) end
                     return
                 end
@@ -369,24 +433,27 @@ do
                 else
                     assert((b.mode=='U33550') == (a.win~=nil),'stale advisor mode')
                 end
-                if a.kind=='SelectBlind' then a.target=board.blinds[g.blind_on_deck].chips end
-                local described,title,detail=pcall(H.describe,a)
-                if not described then
-                    if not J.active(b) then error(title) end
-                    J.log(b,'describe',title)
-                    title,detail=a.kind,''
-                end
-                a.title,a.detail=title,detail
-                if b.replay and (a.kind=='PlayHand' or a.kind=='Discard') then
-                    a.detail=(a.layout and '复原牌序后第 ' or '从左数第 ')..table.concat(a.ids,'、')..' 张'
+                if not maxMode then
+                    if a.kind=='SelectBlind' then a.target=board.blinds[g.blind_on_deck].chips end
+                    local described,title,detail=pcall(H.describe,a)
+                    if not described then
+                        if not J.active(b) then error(title) end
+                        J.log(b,'describe',title)
+                        title,detail=a.kind,''
+                    end
+                    a.title,a.detail=title,detail
+                    if b.replay and (a.kind=='PlayHand' or a.kind=='Discard') then
+                        a.detail=(a.layout and '复原牌序后第 ' or '从左数第 ')..table.concat(a.ids,'、')..' 张'
+                    end
                 end
                 -- Retain the forecast across animations, never the executable move.
                 if a.win and b.forecastPos ~= pos then
                     b.delta = b.forecast and a.win-b.forecast or nil
                     b.forecast,b.forecastPos,b.blindRate = a.win,pos,a.blindRate
                 end
+                if not b.replay then b.replyMs=(now-b.requested)*1000 end
                 b.move,b.shown = a,now
-                return
+                if not maxMode then return end
             end
             b.elapsed = now-b.shown
             if not b.step and not (b.auto and b.elapsed >= b.delay) then return end
@@ -397,12 +464,12 @@ do
             -- These callbacks run synchronously. Only mark accepted game actions as AI.
             if recorder and not b.replay then recorder.model=b.mode end
             if J.active(b) then
-                if not J.execute(b,a,A,clear,board,S.json) then return end
+                if not J.execute(b,a,A,clear,board,S.json,retry) then return end
             else A.execute(a) end
             if recorder and recorder.model and a.kind:match('^Swap') then recorder.markModel() end
             if b.route then b.route.dispatched=b.route.index end
             if b.auto then b.played = true end
-            b.last = a.title..'  '..a.detail
+            b.last = a.title and {title=a.title,detail=a.detail} or nil
         end
         -- Windows may deliver the modifiers before the focus-loss event.
         local modifiers = {lalt=true,ralt=true,lgui=true,rgui=true,
@@ -423,6 +490,7 @@ do
             elseif key=='f7' and not blocked() then
                 pause('切换顾问')
                 b.error,b.last,b.mode,b.forecast,b.delta,b.blindRate,b.forecastPos=nil,nil,nil,nil,nil,nil,nil
+                b.checkedAt=nil
                 b.replay,b.route,b.routeError=not b.replay,nil,nil
                 if b.replay then
                     local ok,route,err=pcall(function() return require('balatropilot.route').load(G.GAME) end)
@@ -439,19 +507,24 @@ do
             elseif key=='f11' then
                 b.speed = b.speed%#speeds+1
                 b.delay,b.shown = speeds[b.speed],clock()
+                if not fs.createDirectory('BalatroPilot') or not fs.write(speedFile,tostring(b.speed)) then
+                    print('[BalatroPilot] Could not save speed')
+                end
             elseif not blocked() and not G.deck_preview then
                 if b.route and b.route.blocked then
                     if key=='f9' then
                         b.route.blocked=nil
                         pause('重新观察')
                     end
+                elseif b.jmEffect and b.jmWarned and key=='f10' then
+                    return true
                 elseif b.jmEffect and key=='f9' then
                     b.sent,b.jmEffect,b.jmWarned=nil,nil,nil
                     pause('重新观察')
                 elseif b.error then
-                    b.error,b.sent = nil,nil
+                    b.error,b.sent,b.restartedPos = nil,nil,nil
                     pause('重新观察')
-                    if key=='f10' and J.active(b) then
+                    if key=='f10' and not b.replay then
                         b.auto,b.loop=true,config.continuous
                     end
                 elseif key=='f9' then
@@ -474,7 +547,10 @@ do
         end
         function love.update(dt)
             oldUpdate(dt)
-            if recorder then recorder.update() end
+            if recorder then
+                recorder.update()
+                b.unsaved=recorder.unsaved
+            end
             if not visible() or not love.window.hasFocus() then
                 b.drag,b.panel,b.controls,b.pressed=nil,nil,nil,nil
             end
@@ -510,61 +586,70 @@ do
             local click = target and target.states and target.states.click
             return click and click.can and target or nil
         end
-        local function predictionToggle(key,label)
-            local path=dir..key..'.txt'
-            return {n=G.UIT.C,config={align='cm'},nodes={create_toggle{
-                label=label,ref_table=config,ref_value=key,
-                callback=function(enabled)
-                    if not fs.createDirectory('BalatroPilot') or not fs.write(path,enabled and '1' or '0') then
-                        config[key]=not enabled
-                        print('[BalatroPilot] Failed to save '..path)
-                    end
-                end
-            }}}
-        end
         local function settingsRows(back)
             G.FUNCS.bp_manage_replays=function() openLibrary(back) end
-            local rows={
-                {n=G.UIT.R,config={align='cm',padding=0.2},nodes={
-                    {n=G.UIT.T,config={text='顾问设置',scale=0.55,colour=G.C.UI.TEXT_LIGHT}}
-                }},
-                create_toggle{
-                    label='持续托管',ref_table=config,ref_value='continuous',
-                    info={'通关或失败后自动开始下一局','沿用牌组和注级，随机生成种子','返回牌局后点「托管」或按 F10'},
+            local ui,c=G.UIT,G.C
+            local function line(label,size,colour)
+                return {n=ui.R,config={align='cm',padding=.025},nodes={
+                    {n=ui.T,config={text=L(label),scale=size,colour=colour or c.UI.TEXT_LIGHT,shadow=true}}
+                }}
+            end
+            local function toggle(key,label,path)
+                return create_toggle{
+                    label=L(label),ref_table=config,ref_value=key,
+                    w=3.08,scale=.86,label_scale=.35,active_colour=c.GREEN,
                     callback=function(enabled)
-                        if not fs.createDirectory('BalatroPilot')
-                            or not fs.write(configFile,enabled and '1' or '0') then
-                            config.continuous = not enabled
-                            print('[BalatroPilot] Failed to save '..configFile)
-                        end
-                    end
-                },
-            }
-            rows[#rows+1]={n=G.UIT.R,config={align='cm',padding=.1},nodes={
-                predictionToggle('showWin','胜率'),predictionToggle('showBlind','过盲率')
-            }}
-            if active() then rows[#rows+1]=historyRows() end
-            if J.active(b) then rows[#rows+1]=J.mouseToggle(config) end
-            if recorder then
-                rows[#rows+1]=create_toggle{
-                    label='自动保存胜局',ref_table=config,ref_value='saveWins',
-                    info={'从新局开始记录手动、托管和单步操作','通关后加入回放库，播放回放不会重复保存'},
-                    callback=function(enabled)
-                        if fs.createDirectory('BalatroPilot')
-                            and fs.write(winsFile,enabled and '1' or '0') then
+                        if not fs.createDirectory('BalatroPilot') or not fs.write(path,enabled and '1' or '0') then
+                            config[key]=not enabled
+                            print('[BalatroPilot] Failed to save '..path)
+                        elseif key=='saveWins' then
                             recorder.enabled=enabled
                             if not enabled then recorder.cancel() end
-                        else
-                            config.saveWins=not enabled
-                            print('[BalatroPilot] Failed to save '..winsFile)
                         end
                     end
                 }
             end
-            rows[#rows+1]=UIBox_button{
-                label={'管理回放'},button='bp_manage_replays',colour=G.C.BLUE,
-                minw=5.2,minh=.84,scale=.42,shadow=true,focus_args={nav='wide'}
+            local function panel(nodes)
+                return {n=ui.C,config={align='cm',minw=4.92,minh=2.82,padding=.08,
+                    r=.16,colour=c.BLACK,emboss=.04},nodes=nodes}
+            end
+            local function strip(nodes)
+                return {n=ui.R,config={align='cm',padding=.09},nodes=nodes}
+            end
+            local rows={
+                line('顾问设置',.46,c.WHITE),
+                strip({
+                    panel({
+                        line('自动操作',.37,c.GOLD),
+                        toggle('continuous','连续开局',configFile),
+                        toggle('jmMouse','点击接管',dir..'jm_mouse.txt'),
+                        line('点击接管仅限 JimboMind',.26)
+                    }),
+                    panel({
+                        line('局内预测',.37,c.GOLD),
+                        toggle('showWin','胜率',dir..'showWin.txt'),
+                        toggle('showBlind','过盲率',dir..'showBlind.txt'),
+                        line('过盲率仅限 JimboMind',.26)
+                    })
+                })
             }
+            local replay={}
+            if recorder then
+                replay[1]={n=ui.C,config={align='cm',minw=4.92},nodes={
+                    toggle('saveWins','保存胜局',winsFile)
+                }}
+            end
+            replay[#replay+1]=UIBox_button{
+                label={L('回放库')},button='bp_manage_replays',colour=c.BLUE,col=true,
+                minw=4.68,minh=.72,scale=.36,shadow=true,focus_args={nav='wide'}
+            }
+            rows[#rows+1]=strip(replay)
+            if active() then rows[#rows+1]=historyRows() end
+            if active() and b.captureMs and not b.replay then
+                local latency=b.replyMs and ('%.0f ms'):format(b.replyMs) or '--'
+                local fmt=L.is_chinese() and '快照 %.1f ms    上次响应 %s' or 'Snapshot %.1f ms    Last reply %s'
+                rows[#rows+1]=line(fmt:format(b.captureMs,latency),.26)
+            end
             return rows
         end
         local function openSettings()
@@ -572,7 +657,7 @@ do
             G.SETTINGS.paused = true
             G.FUNCS.bp_advisor_settings=openSettings
             G.FUNCS.overlay_menu{definition=create_UIBox_generic_options{
-                contents=settingsRows('bp_advisor_settings')
+                padding=.08,contents=settingsRows('bp_advisor_settings')
             }}
         end
         -- Lovely attaches before the optional Steamodded configuration tab is opened.

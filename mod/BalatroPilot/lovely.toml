@@ -11,6 +11,12 @@ name = "balatropilot.jimbo"
 
 [[patches]]
 [patches.module]
+source = "locale.lua"
+before = "main.lua"
+name = "balatropilot.locale"
+
+[[patches]]
+[patches.module]
 source = "snapshot.lua"
 before = "main.lua"
 name = "balatropilot.snapshot"

@@ -1,5 +1,6 @@
 -- Only JimboMind requests carry these additional public fields.
 local J = {}
+local L = require('balatropilot.locale')
 function J.capture(board)
     local g = G.GAME
     local rr = g.round_resets
@@ -116,6 +117,7 @@ end
 
 function J.retry(b,clear,reason,reject)
     J.log(b,'retry',reason,true)
+    if (b.jmTries or 0)>=5 then return false end
     if reject and b.jmReply and b.jmRejected then
         -- Retry once after a transient button lock before excluding this candidate.
         if b.jmPending==b.jmReply then
@@ -130,6 +132,7 @@ function J.retry(b,clear,reason,reject)
     local delay=math.min(15,2^math.min(4,b.jmTries-1))
     b.jmNext=love.timer.getTime()+delay
     clear('重新分析 · '..delay..' 秒','等待有效建议，可点「暂停」')
+    return true
 end
 
 -- The game can update layout before accepting a button press. Keep an
@@ -152,14 +155,14 @@ function J.effect(board,json)
     return json(copy)
 end
 
-function J.execute(b,a,A,clear,board,json)
+function J.execute(b,a,A,clear,board,json,retry)
     local effect=J.effect(board,json)
     local ok,err=pcall(function()
         assert(A.entity(a)==a.targetCard,'target changed')
         A.execute(a)
     end)
     if not ok and not a.dispatched then
-        J.retry(b,clear,err,true)
+        retry(err,true)
         b.sent,b.sentAt=nil,nil
         return false
     end
@@ -187,16 +190,4 @@ function J.waitForEffect(b,board,json,now,clear)
     return true
 end
 
-function J.mouseToggle(config)
-    return create_toggle{
-        label='点击游戏按钮接管 JimboMind',ref_table=config,ref_value='jmMouse',
-        info={'关闭后，托管时拦截游戏按钮点按','点「暂停」或按 F10 后可手动操作'},
-        callback=function(enabled)
-            if not fs.createDirectory('BalatroPilot') or
-                not fs.write(dir..'jm_mouse.txt',enabled and '1' or '0') then
-                config.jmMouse=not enabled
-            end
-        end
-    }
-end
 return J

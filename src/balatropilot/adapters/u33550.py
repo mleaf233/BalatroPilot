@@ -47,8 +47,6 @@ class _Agent(BalatroV4Agent):
 
 
 class U33550:
-
-
     def __init__(self, weights):
         for method in ("red_deck_observation", "red_deck_masks", "red_deck_pointer"):
             if not callable(getattr(_core.Game, method, None)):
@@ -56,7 +54,7 @@ class U33550:
         folder = weights.parent
         ids = json.loads((folder / "id_mappings.json").read_bytes()).get("action_types")
         config = json.loads((folder / "model_config.json").read_bytes())
-        expected = {k.name: int(k) for k in ActionType}
+        expected = {k.name: int(k) for k in A}
         if ids != expected or config.get("num_action_types") != len(expected):
             raise ValueError("U33550 动作映射与 Jackdaw 不匹配")
         self.dims = config["obs_dims"]
@@ -70,7 +68,7 @@ class U33550:
 
     def reset(self):
         self.agent.reset_episode()
-        self.last = None
+        self.last = self.last_game = None
         self.swaps = 0
         self.probability = None
 
@@ -89,6 +87,7 @@ class U33550:
             self.reset()
             raise
         self.swaps = self.swaps + 1 if action.action_type in SWAPS else 0
+        self.last_game = game
         self.last, self.action, self.probability = view, action, probability
         return action
 
@@ -343,11 +342,11 @@ def advise(snapshot: dict, policy, *, episode=None, rejected=()) -> str:
     v = player_view(snapshot)
     a = policy.choose(v, episode)
     suffix = f"|V4|{round(policy.probability * 1000)}"
-    action = ActionType(a.action_type).name
+    action = A(a.action_type).name
     ids = tuple(int(i) for i in (a.card_target or ()))
     label = estimate = "-"
     if action == "PlayHand" and not any(c["face_down"] for c in v["hand"] + v["jokers"]):
-        game = Game.from_player_view(v)
+        game = policy.last_game
         found = game.scoring_cards(ids)
         if found:
             label = HAND_NAMES.get(found[0], found[0])

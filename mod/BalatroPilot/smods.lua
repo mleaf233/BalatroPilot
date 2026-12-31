@@ -4,6 +4,6 @@ function mod.config_tab()
     G.FUNCS.bp_mod_settings=function()
         G.FUNCS['openModUI_'..mod.id]({config={page='config'}})
     end
-    return {n=G.UIT.ROOT,config={align='cm',padding=.18,colour=G.C.CLEAR},
+    return {n=G.UIT.ROOT,config={align='cm',padding=.07,colour=G.C.CLEAR},
         nodes=require('balatropilot.settings').rows('bp_mod_settings')}
 end

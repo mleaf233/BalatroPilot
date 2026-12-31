@@ -2,7 +2,7 @@
   "id": "BalatroPilot",
   "name": "BalatroPilot",
   "author": ["BalatroPilot"],
-  "description": "局内回放、AI 顾问和自动托管。F6 打开回放库，F10 开关托管。",
+  "description": "In-game replays, AI advice and autoplay. 局内回放、AI 顾问和自动托管。 F6 opens the replay library; F10 toggles autoplay.",
   "prefix": "bpilot",
   "main_file": "smods.lua",
   "version": "0.1.0"
