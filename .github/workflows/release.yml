@@ -35,10 +35,14 @@ jobs:
         run: |
           choco install lua --yes --no-progress
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          lua -v
+          $lua = Get-Command lua.exe -CommandType Application -ErrorAction Stop
+          Split-Path -Parent $lua.Source | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           python -m pip install "pytest>=9.1"
       - name: Run Python and Lua tests
-        run: python -m pytest -q -rs
+        run: |
+          python -c "import shutil, subprocess; assert shutil.which('lua'); subprocess.run(['lua', '-v'], check=True)"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m pytest -q -rs
       - name: Publish and smoke-test the Windows launcher
         run: python scripts/package_player.py
       - name: Package the standalone mod
