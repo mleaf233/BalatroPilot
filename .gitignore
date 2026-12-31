@@ -15,7 +15,7 @@ profiles/*.local.toml
 *.log
 *.bpr
 *.tsv
-!tests/fixtures/*.tsv
+/tests/
 *.zip
 runs/
 *.tmp
