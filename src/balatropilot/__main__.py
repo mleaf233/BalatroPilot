@@ -24,6 +24,14 @@ def main():
     check = commands.add_parser("check", help="加载模型，可选用快照进行离线推理")
     check.add_argument("--snapshot", type=Path)
     run = commands.add_parser("serve", help="启动顾问服务")
+    run.add_argument("--files", action="store_true", help="兼容旧版文件通信")
+    run.add_argument("--https", metavar="IP", help="启用 HTTPS，指定服务器监听 IP")
+    run.add_argument("--port", type=int, help="本机默认 27841，HTTPS 默认 8443")
+    run.add_argument("--cert", type=Path, help="HTTPS 证书链 PEM")
+    run.add_argument("--key", type=Path, help="HTTPS 证书私钥 PEM")
+    run.add_argument("--access-file", type=Path, help="独立访问密钥文件")
+    generate = commands.add_parser("keygen", help="生成远程访问密钥，已有文件不会覆盖")
+    generate.add_argument("path", type=Path)
     for cmd in (check, run):
         cmd.add_argument("--model", default=DEFAULT)
         cmd.add_argument("--weights", type=Path, help="本次使用的主权重文件，相对路径从当前目录解析")
@@ -37,6 +45,13 @@ def main():
         install(save)
     elif args.command == "rollback":
         rollback(save)
+    elif args.command == "keygen":
+        import secrets
+
+        fd = os.open(args.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="ascii") as out:
+            out.write(secrets.token_urlsafe(32))
+        print("已生成访问密钥，请妥善保存。")
     elif args.command == "models":
         for key, p in profiles().items():
             missing = [str(path) for path in p.model_files if not path.is_file()]
@@ -60,7 +75,18 @@ def main():
         finally:
             policy.close()
     else:
-        serve(save / MOD, get_profile(args.model, weights=args.weights))
+        profile = get_profile(args.model, weights=args.weights)
+        if args.https is not None or args.cert or args.key or args.access_file or args.port is not None:
+            if args.files:
+                parser.error("--files 不能与网络选项同时使用")
+            from .network import Endpoint
+
+            endpoint = Endpoint.configure(args.https, args.port, args.cert, args.key, args.access_file)
+            serve(save / MOD, profile, endpoint=endpoint)
+        elif args.files:
+            serve(save / MOD, profile, files=True)
+        else:
+            serve(save / MOD, profile)
 
 
 if __name__ == "__main__":

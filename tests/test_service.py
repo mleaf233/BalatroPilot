@@ -24,7 +24,7 @@ def test_install_includes_jimbomind(tmp_path):
 
 
 @pytest.mark.skipif(not shutil.which("lua"), reason="needs Lua")
-@pytest.mark.parametrize("name", ["ai", "drag", "growth", "jimbomind", "library", "loop", "manual"])
+@pytest.mark.parametrize("name", ["ai", "drag", "growth", "jimbomind", "library", "loop", "manual", "network", "connection"])
 def test_lua(name):
     subprocess.run(["lua", f"tests/lua/advisor_{name}.lua"], check=True)
 

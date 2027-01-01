@@ -49,6 +49,8 @@ package.loaded['balatropilot.hud']={draw=function(state)
     b.panel={x=20,y=20,w=90,h=30}
     b.controls={settings=b.panel}
 end}
+package.loaded['balatropilot.connection']=dofile(dir..'connection.lua')
+package.loaded['balatropilot.transport']=dofile(dir..'transport.lua')
 dofile(dir..'advisor.lua')
 local function tick()
     now=now+.2

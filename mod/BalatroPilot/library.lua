@@ -54,7 +54,8 @@ function L.open(play,returnTo)
     local function show(contents,back)
         local def=create_UIBox_generic_options{contents=contents,padding=.08,
             back_func=back or returnTo,
-            back_label=T(back and '返回列表' or returnTo and '返回设置' or '返回牌局')}
+            back_label=T(back and '返回列表' or returnTo=='bp_connection' and '返回 AI 连接'
+                or returnTo and '返回设置' or '返回牌局')}
         local redraw=G.OVERLAY_MENU
         if redraw and G.CONTROLLER.text_input_id=='bp_seed' then
             G.CONTROLLER.text_input_hook,G.CONTROLLER.text_input_id=nil,nil

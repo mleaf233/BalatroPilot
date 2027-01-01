@@ -23,6 +23,8 @@ AI setup requires internet access. Follow the prompts to install Lovely and the 
 
 </details>
 
+PCs use local AI by default. Phones start offline. To use another computer, open **Settings → AI connection**, choose **Remote AI**, paste the [connection code](docs/remote.md#english) and check the server before connecting.
+
 ## In-game controls
 
 The advisor suggests moves by default. **Autoplay affects your save. Starting a replay from the beginning replaces your current run.**

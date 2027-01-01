@@ -33,7 +33,7 @@ def test_service_roundtrip(tmp_path, monkeypatch):
         assert (folder / "mode.txt").read_text() == profile.mode
         if os.name == "nt":
             with pytest.raises(SystemExit):
-                serve(folder, profile)
+                serve(folder, profile, files=True)
         snapshot = os.environ.get("PILOT_TEST_SNAPSHOT")
         req = json.loads(Path(snapshot).read_bytes()) if snapshot else {"board": {"phase": "round_eval"}}
         req["token"] = "42-1"
@@ -47,7 +47,7 @@ def test_service_roundtrip(tmp_path, monkeypatch):
             assert reply == "42-1|CashOut|0|-|-|-"
 
     monkeypatch.setattr("balatropilot.service.poll_requests", requests)
-    serve(folder, profile)
+    serve(folder, profile, files=True)
     assert (folder / "alive.txt").read_text() == "0"
 
 

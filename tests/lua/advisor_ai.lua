@@ -57,6 +57,7 @@ local R=require('balatropilot.route')
 local M=require('balatropilot.recorder')
 files[root..'alive.txt']=tostring(os.time())
 files[root..'continuous.txt']='1'
+package.loaded['balatropilot.transport']=dofile(dir..'transport.lua')
 dofile(dir..'advisor.lua')
 local function tick(dt)
     now=now+(dt or .5)

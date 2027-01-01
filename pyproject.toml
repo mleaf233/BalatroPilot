@@ -3,7 +3,7 @@ name = "balatropilot"
 version = "0.1.0"
 description = "Local model adapters and in-game replays for Balatro"
 requires-python = ">=3.12,<3.15"
-dependencies = []
+dependencies = ["h11>=0.16.0,<1"]
 
 [project.optional-dependencies]
 jimbomind = ["numpy>=2", "torch>=2.9"]

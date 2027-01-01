@@ -70,6 +70,7 @@ A.execute=function(a)
     n=n+1
     if n<=#rows then board() else G.GAME.won=true end
 end
+package.loaded['balatropilot.transport']=dofile(dir..'transport.lua')
 dofile(dir..'advisor.lua')
 local function tick()
     now=now+2

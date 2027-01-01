@@ -22,3 +22,7 @@ runs/
 /runtime/installed/
 /.tools/
 /BalatroPilot.exe
+*.pem
+*.key
+access.txt
+connection.txt

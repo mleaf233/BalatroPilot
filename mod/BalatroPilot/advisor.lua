@@ -8,6 +8,7 @@ do
         local L = require('balatropilot.locale')
         local fs, clock = love.filesystem, love.timer.getTime
         local dir = 'BalatroPilot/'
+        local link = require('balatropilot.transport').new()
         -- Fast retains the former Max cadence. Turbo shortens the observation
         -- window but still gives the HUD a frame before dispatch.
         local speeds = {3.5,1.8,0,0,0}
@@ -16,9 +17,7 @@ do
         local speedFile=dir..'speed.txt'
         local speed=tonumber(fs.read(speedFile) or '')
         if not speeds[speed] then speed=2 end
-        -- Let brief Windows scheduling or inference stalls recover without
-        -- cancelling an otherwise safe, still-pending decision.
-        local heartbeatGrace, decisionTimeout = 15,45
+        local decisionTimeout = 45
         local stalledActionTimeout = 8
         local b = {auto=false, speed=speed, delay=speeds[speed], elapsed=0, status='等待牌桌'}
         local configFile = dir..'continuous.txt'
@@ -150,6 +149,7 @@ do
         end
         local function activateRoute(route,err)
             if recorder and route then recorder.cancel() end
+            link:stop()
             pause('加载回放')
             b.error,b.last,b.forecast,b.delta,b.blindRate,b.forecastPos=nil,nil,nil,nil,nil,nil
             b.mode,b.replay,b.route,b.routeError='route',true,route,err
@@ -172,8 +172,20 @@ do
             local ok,err=pcall(function() require('balatropilot.library').open(playRoute,back) end)
             if not ok then failed(err) end
         end
+        -- The Steamodded tab can be opened before a run exists. Probe only while
+        -- its status row is on screen, without generating any decisions.
+        local previewUntil=0
+        local function preview()
+            previewUntil=clock()+.4
+        end
         local function update()
             local now = clock()
+            if not b.run and not b.restart and not active() then
+                if G and G.OVERLAY_MENU and now<previewUntil then
+                    link:poll(now)
+                elseif link.thread then link:stop() end
+                return
+            end
             -- start_run deletes and creates the run in separate queued events.
             local restart = b.restart
             if restart then
@@ -192,7 +204,7 @@ do
                 if active() or b.run then runNumber=runNumber+1 end
                 b.recorded,b.played,b.previewAt = false,false,nil
                 b.replay,b.route,b.routeError,b.usedRoute = nil,nil,nil,nil
-                b.restartedPos,b.captureMs,b.replyMs,b.checkedAt=nil,nil,nil,nil
+                b.restartedPos,b.captureMs,b.replyMs,link.checked=nil,nil,nil,nil
                 b.run,b.last,b.sent,b.error,b.phase = active() and G.GAME or nil,nil,nil,nil,nil
                 b.forecast,b.delta,b.blindRate,b.forecastPos = nil,nil,nil,nil
                 if restart and restart.route then
@@ -208,7 +220,17 @@ do
                 else
                     pause('等待牌桌')
                 end
-                if not active() then return end
+                if not active() then link:stop() return end
+            end
+            if not b.replay then
+                local changed,lost=link:poll(now,b.token)
+                if changed then nextPoll=0 end
+                if lost then
+                    b.replyMs=nil
+                    pause('连接已断开','托管暂停，正在重连')
+                    b.mode,b.forecast,b.delta,b.blindRate,b.forecastPos=nil,nil,nil,nil,nil
+                    return
+                end
             end
             recordResult()
             local ending = b.loop and (G.GAME.won or G.STATE == G.STATES.GAME_OVER)
@@ -252,20 +274,13 @@ do
             -- Recheck service identity before any possible dispatch.
             local reply
             if maxMode and b.token and not b.move and not ending then
-                reply=fs.read(dir..'reply.txt') or ''
+                reply=link:read()
             end
             local ready=reply and reply:sub(1,#b.token+1)==b.token..'|'
             local dispatch=ready or b.step or (b.move and b.auto and now-b.shown>=b.delay)
-            if not b.replay and (dispatch or not b.checkedAt or now-b.checkedAt>=.35) then
-                b.heartbeat=tonumber((fs.read(dir..'alive.txt') or ''))
-                b.serviceMode=modelId((fs.read(dir..'mode.txt') or ''):match('^%s*(%S+)%s*$'))
-                b.checkedAt=now
-            end
-            local heartbeat,mode=b.heartbeat,b.replay and 'route' or b.serviceMode
-            -- The service publishes its model ID only after the policy has loaded.
-            if not b.replay and (not heartbeat or math.abs(os.time()-heartbeat) > heartbeatGrace
-                or not mode or mode=='route' or not mode:match('^[%w_%-]+$')) then
-                if b.auto and J.active(b) then
+            local mode=b.replay and 'route' or modelId(link:status(now,dispatch))
+            if not b.replay and (not mode or mode=='route') then
+                if link.kind=='files' and b.auto and J.active(b) then
                     if b.jmOffline and now-b.jmOffline>=60 then
                         b.error=true
                         pause('顾问离线','检查服务后按 F9 重试')
@@ -275,7 +290,14 @@ do
                     return
                 end
                 b.mode,b.forecast,b.delta,b.blindRate,b.forecastPos = nil,nil,nil,nil,nil
-                pause('本地回放','点「回放」浏览，或启动模型服务') return
+                if link.disconnected then
+                    pause('连接已断开','托管暂停，正在重连')
+                elseif link.kind=='remote' then
+                    pause(link.error or '正在连接','请查看 AI 连接设置')
+                elseif link.kind=='off' then
+                    pause('AI 已关闭','仍可正常游戏和回放')
+                else pause('本地回放','点「回放」浏览，或启动模型服务') end
+                return
             end
             if b.mode ~= mode then
                 b.restartedPos,b.replyMs=nil,nil
@@ -328,7 +350,7 @@ do
                     return
                 end
                 if b.token and not b.move and now-b.capturedAt<.35 then
-                    reply=reply or fs.read(dir..'reply.txt') or ''
+                    reply=reply or link:read()
                     if reply:sub(1,#b.token+1)~=b.token..'|' then return end
                 end
             end
@@ -380,7 +402,7 @@ do
                 end
                 local extra=J.active(b) and ',"rejected":'..S.json(b.jmRejected) or ''
                 if maxMode then extra=extra..',"max_speed":true' end
-                assert(fs.write(dir..'request.json','{"token":"'..b.token..'","board":'..pos..extra..'}'))
+                link:send('{"token":"'..b.token..'","board":'..pos..extra..'}',now,b.token)
                 return
             end
             if not b.move then
@@ -402,7 +424,7 @@ do
                     end
                     b.usedRoute,b.route.warning=true,nil
                 else
-                    reply=reply or fs.read(dir..'reply.txt') or ''
+                    reply=reply or link:read()
                     a,err=A.parse(reply,b.token,phase)
                     if a and J.active(b) then
                         b.jmToken,b.jmAction,b.jmReply=b.token,a.kind,(reply:sub(#b.token+2):gsub('|JM|%d+|%d+$',''))
@@ -451,7 +473,10 @@ do
                     b.delta = b.forecast and a.win-b.forecast or nil
                     b.forecast,b.forecastPos,b.blindRate = a.win,pos,a.blindRate
                 end
-                if not b.replay then b.replyMs=(now-b.requested)*1000 end
+                if not b.replay then
+                    link.ack=b.token
+                    b.replyMs=(now-b.requested)*1000
+                end
                 b.move,b.shown = a,now
                 if not maxMode then return end
             end
@@ -490,7 +515,7 @@ do
             elseif key=='f7' and not blocked() then
                 pause('切换顾问')
                 b.error,b.last,b.mode,b.forecast,b.delta,b.blindRate,b.forecastPos=nil,nil,nil,nil,nil,nil,nil
-                b.checkedAt=nil
+                link.checked=nil
                 b.replay,b.route,b.routeError=not b.replay,nil,nil
                 if b.replay then
                     local ok,route,err=pcall(function() return require('balatropilot.route').load(G.GAME) end)
@@ -539,6 +564,12 @@ do
             return true
         end
         local oldUpdate,oldDraw,oldKey = love.update,love.draw,love.keypressed
+        local oldQuit=love.quit
+        function love.quit(...)
+            local cancel=oldQuit and oldQuit(...)
+            if not cancel then link:stop() end
+            return cancel
+        end
         local function resultBar()
             return b.auto and b.loop and (G.GAME.won or G.STATE==G.STATES.GAME_OVER)
         end
@@ -616,8 +647,16 @@ do
             local function strip(nodes)
                 return {n=ui.R,config={align='cm',padding=.09},nodes=nodes}
             end
+            local function switched()
+                pause('顾问已切换')
+                b.replyMs,nextPoll=nil,0
+                if not b.replay then
+                    b.error,b.mode,b.forecast,b.delta,b.blindRate,b.forecastPos=nil,nil,nil,nil,nil,nil
+                end
+            end
+            local connection=require('balatropilot.connection')
             local rows={
-                line('顾问设置',.46,c.WHITE),
+                connection.entry(link,b,back,switched,preview,openLibrary),
                 strip({
                     panel({
                         line('自动操作',.37,c.GOLD),
@@ -645,11 +684,6 @@ do
             }
             rows[#rows+1]=strip(replay)
             if active() then rows[#rows+1]=historyRows() end
-            if active() and b.captureMs and not b.replay then
-                local latency=b.replyMs and ('%.0f ms'):format(b.replyMs) or '--'
-                local fmt=L.is_chinese() and '快照 %.1f ms    上次响应 %s' or 'Snapshot %.1f ms    Last reply %s'
-                rows[#rows+1]=line(fmt:format(b.captureMs,latency),.26)
-            end
             return rows
         end
         local function openSettings()

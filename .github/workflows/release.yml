@@ -37,7 +37,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $lua = Get-Command lua.exe -CommandType Application -ErrorAction Stop
           Split-Path -Parent $lua.Source | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          python -m pip install "pytest>=9.1"
+          python -m pip install "pytest>=9.1" "h11>=0.16,<1"
       - name: Run Python and Lua tests
         run: |
           python -c "import shutil, subprocess; assert shutil.which('lua'); subprocess.run(['lua', '-v'], check=True)"

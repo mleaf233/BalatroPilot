@@ -45,6 +45,7 @@ S.snapshot=function()
     for i,c in ipairs(hand.cards) do cards[i]={forced=c==forced,ability={}} end
     return {hand=cards,jokers={},phase=S.phase(),chips=chips}
 end
+package.loaded['balatropilot.transport']=dofile(dir..'transport.lua')
 dofile(dir..'advisor.lua')
 local function tick(dt)
     now=now+(dt or .4)

@@ -1,4 +1,4 @@
-"""Local bridge between the Lovely HUD and the selected advisor."""
+"""Shared model lifecycle, decision handling and legacy file transport."""
 
 import json
 import os
@@ -30,60 +30,32 @@ def publish(path: Path, text: str):
         tmp.unlink(missing_ok=True)
 
 
+LIMIT = 2_000_000
+TOKEN = re.compile(r"[0-9-]{3,80}")
+
+
+def decode(data: bytes):
+    try:
+        request = json.loads(data)
+    except (ValueError, RecursionError):
+        return None
+    token = request.get("token") if isinstance(request, dict) else None
+    if isinstance(token, str) and TOKEN.fullmatch(token):
+        return request
+
+
 def process(folder: Path, policy, previous: str | None, *, on_request=None):
     # The game writes once per stable position. A partial write is retried next tick.
     path = folder / "request.json"
-    if not path.is_file() or path.stat().st_size > 2_000_000:
+    if not path.is_file() or path.stat().st_size > LIMIT:
         return previous
-    try:
-        request = json.loads(path.read_bytes())
-    except (json.JSONDecodeError, UnicodeError):
+    request = decode(path.read_bytes())
+    if not request or request["token"] == previous:
         return previous
-    token = request.get("token") if isinstance(request, dict) else None
-    if not isinstance(token, str) or not re.fullmatch(r"[0-9-]{3,80}", token) or token == previous:
-        return previous
+    token = request["token"]
     if on_request is not None:
         on_request(request)
-    start = time.monotonic()
-    try:
-        reply = policy.advise_snapshot(
-            request["board"], request.get("rejected", ()), episode=token.rsplit("-", 1)[0]
-        )
-    except Exception as exc:
-        trace = traceback.format_exc()
-        print(trace, flush=True)
-        board = request.get("board")
-        phase = board.get("phase") if isinstance(board, dict) else None
-        scene = {
-            "blind_select": "选盲注",
-            "selecting_hand": "手牌",
-            "round_eval": "结算",
-            "shop": "商店",
-            "pack_opening": "开包",
-        }.get(phase, "牌局")
-        hint = f"{scene}分析失败，按 F9 重试"
-        if isinstance(exc, (TimeoutError, EOFError, BrokenPipeError)):
-            hint = "推理进程中断，重试将重新加载"
-        elif str(exc) == "仅支持普通局前八底注":
-            hint = str(exc)
-        elif str(exc) in ("incomplete deck", "incomplete unseen cards", "hand/deck mismatch"):
-            hint = "牌数尚未同步，稍后按 F9"
-        # Keep just the last failed public snapshot, even after normal play resumes.
-        diagnostic = dict(
-            time=time.strftime("%Y-%m-%d %H:%M:%S"),
-            phase=phase,
-            error=type(exc).__name__,
-            traceback=trace,
-            request=request,
-        )
-        try:
-            publish(
-                folder / "last_error.json", json.dumps(diagnostic, ensure_ascii=False, indent=2)
-            )
-        except OSError as log_error:
-            print(f"无法保存诊断：{log_error}", flush=True)
-        reply = f"Error|0|-|{hint}|-"
-    duration = time.monotonic() - start
+    reply, duration = decide(policy, request, folder)
     try:
         latest = json.loads(path.read_bytes())
     except (ValueError, OSError):
@@ -99,9 +71,56 @@ def process(folder: Path, policy, previous: str | None, *, on_request=None):
     return token
 
 
-def serve(folder: Path, profile):
+def decide(policy, request, folder=None):
+    """Remote calls omit the diagnostic folder to keep snapshots private."""
+    token = request["token"]
+    start = time.monotonic()
+    try:
+        reply = policy.advise_snapshot(
+            request["board"], request.get("rejected", ()), episode=token.rsplit("-", 1)[0]
+        )
+    except Exception as exc:
+        board = request.get("board")
+        phase = str(board.get("phase")) if isinstance(board, dict) else None
+        scene = {
+            "blind_select": "选盲注",
+            "selecting_hand": "手牌",
+            "round_eval": "结算",
+            "shop": "商店",
+            "pack_opening": "开包",
+        }.get(phase, "牌局")
+        hint = f"{scene}分析失败，按 F9 重试"
+        if isinstance(exc, (TimeoutError, EOFError, BrokenPipeError)):
+            hint = "推理进程中断，重试将重新加载"
+        elif str(exc) == "仅支持普通局前八底注":
+            hint = str(exc)
+        elif str(exc) in ("incomplete deck", "incomplete unseen cards", "hand/deck mismatch"):
+            hint = "牌数尚未同步，稍后按 F9"
+        if folder is not None:
+            trace = traceback.format_exc()
+            print(trace, flush=True)
+            # Keep just the last failed public snapshot, even after normal play resumes.
+            diagnostic = dict(
+                time=time.strftime("%Y-%m-%d %H:%M:%S"),
+                phase=phase,
+                error=type(exc).__name__,
+                traceback=trace,
+                request=request,
+            )
+            try:
+                publish(
+                    folder / "last_error.json", json.dumps(diagnostic, ensure_ascii=False, indent=2)
+                )
+            except OSError as log_error:
+                print(f"无法保存诊断：{log_error}", flush=True)
+        reply = f"Error|0|-|{hint}|-"
+    duration = time.monotonic() - start
+    return reply, duration
+
+
+def serve(folder: Path, profile, *, files=False, endpoint=None):
     folder.mkdir(parents=True, exist_ok=True)
-    # All advisors use the same mailbox. Release the lock when this process exits.
+    # The launcher also checks this lock before installing or changing models.
     with (folder / "service.lock").open("a+b") as lock:
         if os.name == "nt":
             import msvcrt
@@ -115,19 +134,33 @@ def serve(folder: Path, profile):
             import fcntl
 
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        publish(folder / "alive.txt", "0")
+        if files:
+            publish(folder / "alive.txt", "0")
         print(f"加载 {profile.name}  {profile.weights}", flush=True)
         policy = load_advisor(profile)
-        try:
-            publish(folder / "mode.txt", profile.mode)
+
+        def ready():
             print(f"{profile.name} 已就绪。默认仅建议，F9 单步，F10 开关托管。", flush=True)
             if os.environ.get("BP_LAUNCHER") == "1":
                 print("BP_READY", flush=True)
-            poll(folder, policy)
+
+        try:
+            if files:
+                publish(folder / "mode.txt", profile.mode)
+                ready()
+                poll(folder, policy)
+            else:
+                from .network import Endpoint, listen
+
+                with listen(endpoint or Endpoint(), policy, profile.mode, folder) as server:
+                    print(f"顾问监听 {server.server_address}", flush=True)
+                    ready()
+                    server.serve_forever()
         finally:
             if hasattr(policy, "close"):
                 policy.close()
-            publish(folder / "alive.txt", "0")
+            if files:
+                publish(folder / "alive.txt", "0")
 
 
 def poll(folder: Path, policy):

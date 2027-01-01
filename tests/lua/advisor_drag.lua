@@ -17,6 +17,7 @@ love={
     keyboard={isDown=function() return false end},
     filesystem={createDirectory=function() return true end,write=function() return true end,getSaveDirectory=function() return '.' end,
         read=function(path)
+            if path:find('connection.txt') then return 'files' end
             if path:find('jm_mouse') then return '0' end
             if path:find('continuous') then return '1' end
             return path:find('alive') and tostring(os.time()) or 'V4'
@@ -44,6 +45,7 @@ function H.draw(state,resultBar)
     draw(state,resultBar)
 end
 package.loaded['balatropilot.hud']=H
+package.loaded['balatropilot.transport']=dofile(dir..'transport.lua')
 dofile(dir..'advisor.lua')
 love.update(.1)
 love.keypressed('f10')

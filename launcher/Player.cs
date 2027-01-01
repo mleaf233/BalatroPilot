@@ -135,7 +135,7 @@ internal sealed class Player(string root, string save)
         if(Directory.Exists(legacy)) throw new IOException("Legacy mod: "+legacy);
         var files=Directory.GetFiles(FileAt("mod/BalatroPilot"))
             .Where(p=>Path.GetExtension(p) is ".lua" or ".toml" || Path.GetFileName(p)=="smods.json").ToArray();
-        foreach(var name in new[]{"advisor.lua","locale.lua","actions.lua","route.lua","recorder.lua","library.lua","hud.lua","snapshot.lua","jimbo.lua","lovely.toml","smods.lua","smods.json"})
+        foreach(var name in new[]{"advisor.lua","connection.lua","transport.lua","network.lua","locale.lua","actions.lua","route.lua","recorder.lua","library.lua","hud.lua","snapshot.lua","jimbo.lua","lovely.toml","smods.lua","smods.json"})
             if(!files.Any(p=>Path.GetFileName(p)==name)) throw new FileNotFoundException(name);
         using var meta=JsonDocument.Parse(File.ReadAllBytes(FileAt("mod/BalatroPilot/smods.json")));
         if(meta.RootElement.GetProperty("id").GetString()!="BalatroPilot") throw new InvalidDataException();

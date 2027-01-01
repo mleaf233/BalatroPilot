@@ -5,6 +5,24 @@ priority = 100
 
 [[patches]]
 [patches.module]
+source = "network.lua"
+before = "main.lua"
+name = "balatropilot.network"
+
+[[patches]]
+[patches.module]
+source = "connection.lua"
+before = "main.lua"
+name = "balatropilot.connection"
+
+[[patches]]
+[patches.module]
+source = "transport.lua"
+before = "main.lua"
+name = "balatropilot.transport"
+
+[[patches]]
+[patches.module]
 source = "jimbo.lua"
 before = "main.lua"
 name = "balatropilot.jimbo"

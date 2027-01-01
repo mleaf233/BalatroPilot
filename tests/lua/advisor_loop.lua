@@ -31,6 +31,7 @@ love={update=noop,draw=noop,keypressed=noop,mousepressed=noop,window={hasFocus=f
             return true
         end,
         read=function(path)
+            if path:find('connection.txt') then return 'files' end
         if path:find('history.tsv') then return history end
         if path:find('reply.txt') and b and b.token then return b.token..'|PlayHand|0|1|-|10|V4|500' end
         if path:find('continuous') then return saved end
@@ -48,6 +49,8 @@ package.loaded['balatropilot.hud']={describe=function() return 'play','hand' end
     b.controls={settings=b.panel}
 end}
 package.loaded['balatropilot.jimbo']=dofile('mod/BalatroPilot/jimbo.lua')
+package.loaded['balatropilot.connection']=dofile(dir..'connection.lua')
+package.loaded['balatropilot.transport']=dofile(dir..'transport.lua')
 dofile('mod/BalatroPilot/advisor.lua')
 local function tick(dt)
     now=now+(dt or .2)

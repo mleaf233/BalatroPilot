@@ -17,7 +17,7 @@ def package():
         subprocess.run(["dotnet", "publish", "launcher/BalatroPilot.csproj", "-c", "Release",
                         "-p:NuGetAudit=false", "-o", str(folder / "bin")], cwd=ROOT, check=True)
         exe = folder / "bin/BalatroPilot.exe"
-        resources = ["pyproject.toml", "uv.lock", "LICENSE", "runtime/runtime-v1.json",
+        resources = ["Pilot.cmd", "pyproject.toml", "uv.lock", "LICENSE", "runtime/runtime-v1.json",
                      "scripts/bootstrap.ps1", "scripts/setup_models.py", "scripts/mirrors.json",
                      "scripts/vcredist.ps1",
                      "profiles/jimbomind-v2.toml", "profiles/u33550.toml"]
@@ -28,6 +28,7 @@ def package():
         with ZipFile(archive, "w", compression=ZIP_DEFLATED, compresslevel=4) as z:
             z.write(exe, "BalatroPilot/BalatroPilot.exe")
             z.write(ROOT/"launcher/Readme.txt", "BalatroPilot/Readme.txt")
+            z.write(ROOT/"docs/remote.md", "BalatroPilot/Remote.md")
             for name in sorted(resources):
                 z.write(ROOT/name, "BalatroPilot/resources/"+name)
         with ZipFile(archive) as z:
