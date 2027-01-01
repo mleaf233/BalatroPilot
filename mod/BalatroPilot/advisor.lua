@@ -22,6 +22,33 @@ do
         local b = {auto=false, speed=speed, delay=speeds[speed], elapsed=0, status='等待牌桌'}
         local configFile = dir..'continuous.txt'
         local config = {continuous=fs.read(configFile)=='1'}
+        local scaleFile=dir..'hud_scale.txt'
+        local minScale,maxScale=50,150
+        local defaultScale=(link.mobile or (G and G.F_MOBILE_UI)) and 75 or 100
+        local savedScale=tonumber((fs.read(scaleFile,16) or ''):match('^%s*(%d+)%s*$') or '')
+        if not savedScale or savedScale<minScale or savedScale>maxScale then
+            savedScale=defaultScale
+        end
+        config.hudScale=savedScale
+        -- Native sliders update their reference for both touch and gamepad input.
+        -- Coalesce a drag into a single write, even if the settings close immediately.
+        local pendingScale,saveAt
+        local function saveScale(force)
+            if config.hudScale==savedScale and not pendingScale then return end
+            local percent=math.floor(config.hudScale+.5)
+            if pendingScale~=percent then
+                pendingScale,saveAt=percent,clock()+.3
+            end
+            if not force and G.OVERLAY_MENU and clock()<saveAt then return end
+            if percent~=savedScale then
+                if fs.createDirectory('BalatroPilot') and fs.write(scaleFile,tostring(percent)) then
+                    savedScale=percent
+                else
+                    print('[BalatroPilot] Failed to save '..scaleFile)
+                end
+            end
+            config.hudScale,pendingScale=savedScale,nil
+        end
         config.showWin=fs.read(dir..'showWin.txt')=='1'
         config.showBlind=fs.read(dir..'showBlind.txt')=='1'
         b.config=config
@@ -567,7 +594,10 @@ do
         local oldQuit=love.quit
         function love.quit(...)
             local cancel=oldQuit and oldQuit(...)
-            if not cancel then link:stop() end
+            if not cancel then
+                saveScale(true)
+                link:stop()
+            end
             return cancel
         end
         local function resultBar()
@@ -578,6 +608,7 @@ do
         end
         function love.update(dt)
             oldUpdate(dt)
+            saveScale(false)
             if recorder then
                 recorder.update()
                 b.unsaved=recorder.unsaved
@@ -647,6 +678,24 @@ do
             local function strip(nodes)
                 return {n=ui.R,config={align='cm',padding=.09},nodes=nodes}
             end
+            local function scaleRow()
+                local slider=create_slider{
+                    ref_table=config,ref_value='hudScale',min=minScale,max=maxScale,
+                    w=4.65,h=.55,colour=c.BLUE,text_scale=.34
+                }
+                slider.config.id='bp_hud_scale'
+                G.FUNCS.bp_reset_scale=function(e)
+                    local bar=e.UIBox:get_UIE_by_ID('bp_hud_scale').children[1]
+                    G.FUNCS.slider_descreet(bar,(defaultScale-config.hudScale)/(maxScale-minScale))
+                end
+                return strip({
+                    {n=ui.C,config={align='cm',minw=2.1},nodes={line('面板大小',.35)}},
+                    slider,
+                    {n=ui.T,config={text='%',scale=.34,colour=c.UI.TEXT_LIGHT}},
+                    UIBox_button{label={L('重置')},button='bp_reset_scale',colour=c.GREY,col=true,
+                        minw=1.45,minh=.68,scale=.33,shadow=true,focus_args={nav='wide'}}
+                })
+            end
             local function switched()
                 pause('顾问已切换')
                 b.replyMs,nextPoll=nil,0
@@ -657,6 +706,7 @@ do
             local connection=require('balatropilot.connection')
             local rows={
                 connection.entry(link,b,back,switched,preview,openLibrary),
+                scaleRow(),
                 strip({
                     panel({
                         line('自动操作',.37,c.GOLD),

@@ -15,6 +15,7 @@ G={STAGES={RUN=1},STAGE=1,STATES={GAME_OVER=9},STATE=2,SETTINGS={},CONTROLLER={}
         start_run=function(_,args) assert(not started) started=args G.SETTINGS.paused=true end}}
 function create_UIBox_generic_options(args) return {nodes=args.contents,config=args} end
 function create_toggle(args) return {config=args} end
+function create_slider(args) return {config=args} end
 function UIBox_button(args) return {config=args} end
 function create_text_input(args) return {config=args} end
 function localize(args) return args.key end
@@ -52,9 +53,10 @@ end}
 package.loaded['balatropilot.connection']=dofile(dir..'connection.lua')
 package.loaded['balatropilot.transport']=dofile(dir..'transport.lua')
 dofile(dir..'advisor.lua')
-local function tick()
-    now=now+.2
-    love.update(.2)
+local function tick(dt)
+    dt=dt or .2
+    now=now+dt
+    love.update(dt)
     love.draw()
 end
 local function items(key)
@@ -144,13 +146,42 @@ G.FUNCS.openModUI_BalatroPilot=function(e)
     G.OVERLAY_MENU=SMODS.current_mod.config_tab()
 end
 G.OVERLAY_MENU=SMODS.current_mod.config_tab()
-local panels=G.OVERLAY_MENU.nodes[2].nodes
+local scale=assert(items('bp_hud_scale')[1]).config
+assert(scale.ref_value=='hudScale' and scale.ref_table.hudScale==100)
+assert(scale.min==50 and scale.max==150 and #items('bp_reset_scale')==1)
+local panels=G.OVERLAY_MENU.nodes[3].nodes
 assert(#panels==2 and panels[1].config.minw==panels[2].config.minw)
 assert(panels[1].nodes[1].nodes[1].config.text=='Autoplay')
 assert(panels[2].nodes[1].nodes[1].config.text=='Predictions')
 local options=panels[2].nodes
 love.filesystem.createDirectory=function() return true end
-love.filesystem.write=function(path,data) files[path]=data return true end
+local writes=0
+love.filesystem.write=function(path,data)
+    if path=='BalatroPilot/hud_scale.txt' then writes=writes+1 end
+    files[path]=data
+    return true
+end
+local path='BalatroPilot/hud_scale.txt'
+for _,value in ipairs({120,111,87.8,69.3}) do
+    scale.ref_table.hudScale=value
+    tick(.05)
+end
+assert(not files[path] and writes==0)
+tick(.4)
+assert(files[path]=='69' and writes==1)
+local bar={}
+G.FUNCS.slider_descreet=function(target,delta)
+    assert(target==bar)
+    scale.ref_table.hudScale=scale.ref_table.hudScale+delta*(scale.max-scale.min)
+end
+G.FUNCS.bp_reset_scale({UIBox={get_UIE_by_ID=function(_,id)
+    assert(id=='bp_hud_scale')
+    return {children={bar}}
+end}})
+assert(scale.ref_table.hudScale==100)
+tick()
+tick(.4)
+assert(files[path]=='100' and writes==2)
 local mouse=panels[1].nodes[3].config
 assert(mouse.label=='Click to take over' and mouse.ref_value=='jmMouse')
 mouse.callback(false)
@@ -168,3 +199,10 @@ assert(#items('bp_resume')==0 and #items('bp_begin')==1)
 G.FUNCS[G.OVERLAY_MENU.config.back_func]()
 G.FUNCS[G.OVERLAY_MENU.config.back_func]()
 assert(#items('bp_manage_replays')==1)
+scale.ref_table.hudScale=72
+G.OVERLAY_MENU=nil
+tick(.01)
+assert(files[path]=='72' and writes==3)
+scale.ref_table.hudScale=80
+love.quit()
+assert(files[path]=='80' and writes==4)

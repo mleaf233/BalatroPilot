@@ -37,6 +37,7 @@ love={
 package.loaded['balatropilot.locale']=dofile(dir..'locale.lua')
 package.loaded['balatropilot.snapshot']={}
 package.loaded['balatropilot.actions']={entity=noop}
+package.loaded['balatropilot.recorder']={update=noop}
 package.loaded['balatropilot.jimbo']=dofile('mod/BalatroPilot/jimbo.lua')
 local H=dofile(dir..'hud.lua')
 local draw=H.draw
@@ -164,12 +165,42 @@ love.draw()
 local function tap(key)
     local r=assert(b.controls[key],key)
     local px,py=r.x+r.w/2,r.y+r.h/2
-    assert(r.h>=44 and px<w and py<h)
+    assert(r.h>=44*b.config.hudScale/100 and px<w and py<h)
     love.mousepressed(px,py,1,true)
     love.mousereleased(px,py,1,true)
     love.draw()
     assert(clicks==2 and releases==1 and not b.hudRetry and not b.noHud)
 end
+local function checkSize(percent,height)
+    local unit=math.min(w/730,h/490)*percent/100
+    local p=b.panel
+    assert(math.abs(p.w-284*unit)<.001 and math.abs(p.h-height*unit)<.001)
+    assert(p.x>=0 and p.y>=0 and p.x+p.w<=w and p.y+p.h+5*unit<=h+.001)
+    for _,r in pairs(b.controls) do
+        assert(r.x>=p.x and r.y>=p.y and r.x+r.w<=p.x+p.w+.001 and r.y+r.h<=p.y+p.h+.001)
+    end
+end
+-- Both drawing and the hit boxes use the same scale, even at the screen edges.
+for _,percent in ipairs({50,75,113,150}) do
+    b.config.hudScale=percent
+    love.draw()
+    drag(w,h)
+    checkSize(percent,270)
+    tap('f8')
+    assert(b.small)
+    checkSize(percent,64)
+    tap('f8')
+    b.config.showBlind=true
+    love.draw()
+    checkSize(percent,297)
+    b.config.showBlind=false
+    b.replay=true
+    love.draw()
+    checkSize(percent,270)
+    b.replay=false
+end
+b.config.hudScale=75
+love.draw()
 tap('f10')
 assert(b.auto and b.loop)
 tap('f11')
@@ -206,6 +237,32 @@ tap('f10')
 G.STATE,G.SETTINGS.paused,G.OVERLAY_MENU=9,true,{}
 love.draw()
 assert(b.controls.f10 and not b.controls.f8 and not b.controls.settings)
+checkSize(75,64)
 tap('f10')
 assert(not b.auto and not b.loop and not b.move)
+-- Simulate a fresh mobile launch with and without a previously saved size.
+local function reload(saved,expected)
+    G.STATE,G.SETTINGS.paused,G.OVERLAY_MENU=2,false,nil
+    G.F_MOBILE_UI=false
+    love.system={getOS=function() return 'Android' end}
+    love.filesystem.read=function(path)
+        if path=='BalatroPilot/hud_scale.txt' then return saved end
+    end
+    love.draw,love.update,love.quit=noop,noop,nil
+    b=nil
+    package.loaded['balatropilot.hud']=dofile(dir..'hud.lua')
+    package.loaded['balatropilot.transport']=dofile(dir..'transport.lua')
+    local hud=package.loaded['balatropilot.hud']
+    local render=hud.draw
+    hud.draw=function(state,bar) b=state render(state,bar) end
+    dofile(dir..'advisor.lua')
+    love.draw()
+    assert(b.config.hudScale==expected and not b.noHud)
+    checkSize(expected,270)
+end
+reload(nil,75)
+reload('broken',75)
+reload('0',75)
+reload('151',75)
+reload('87',87)
 print('Advisor drag, touch controls and result bar OK')

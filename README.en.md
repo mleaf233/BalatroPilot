@@ -42,6 +42,8 @@ The advisor suggests moves by default. **Autoplay affects your save. Starting a 
 
 Winning runs are saved automatically, except for challenges and replays. The mod follows the game's language and supports English and Simplified Chinese.
 
+Drag **Panel size** in advisor **Settings** to scale the panel from 50% to 150%. **Reset** restores 75% on mobile or 100% on desktop.
+
 Win chance and blind clear odds are off by default. Enable them in **Settings**. JimboMind v2 supports both. U33550 supports win chance only.
 
 ![BalatroPilot in-game panel](docs/hud-preview.png)

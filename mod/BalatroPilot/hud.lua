@@ -74,6 +74,7 @@ function H.draw(b,resultBar)
     local w,h = g.getDimensions()
     local mobile = G.F_MOBILE_UI or platform=='Android' or platform=='iOS'
     local unit = mobile and math.min(w/730,h/490) or math.min(w/1600,h/900)
+    unit = unit * (b.config.hudScale or 100) / 100
     local palette = G.C
     local base,edge = palette.BLACK,palette.L_BLACK
     local mint,gold,red,white = palette.GREEN,palette.GOLD,palette.RED,palette.WHITE

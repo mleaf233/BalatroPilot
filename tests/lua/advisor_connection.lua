@@ -33,6 +33,7 @@ G={STAGE=0,STAGES={RUN=1},SETTINGS={language='en'},FUNCS=f,UIT={R='R',C='C',T='T
     C={GREEN='green',RED='red',JOKER_GREY='grey',GOLD='gold',UI={}}}
 function f.overlay_menu(a) G.OVERLAY_MENU=a.definition end
 function create_toggle(a) return {config=a} end
+function create_slider(a) return {config=a} end
 function UIBox_button(a) return {config=a} end
 function create_UIBox_generic_options(a) return {nodes=a.contents,config=a} end
 local function loadMod(name)
@@ -93,6 +94,8 @@ local function update(event)
 end
 f.back()
 see('Waiting for local AI')
+see('Panel size')
+see('Reset')
 update()
 assert(started==1)
 update('online JimboMind-v2')

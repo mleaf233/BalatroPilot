@@ -6,6 +6,7 @@ local saved,toggle
 local history='invalid\n1\tother\tb_blue\t8\tW\n'
 local actions=0
 function create_toggle(args) if args.ref_value=='continuous' then toggle=args end return args end
+function create_slider(args) return {config=args} end
 function UIBox_button(args) return {config=args} end
 function create_UIBox_generic_options(args) return args end
 G={UIT={},C={UI={}},STAGES={RUN=1},STAGE=1,STATES={GAME_OVER=9},SETTINGS={language="zh_CN"},FUNCS={
@@ -185,7 +186,7 @@ G.GAME.won=true
 finish(false) -- lost final boss
 fresh()
 love.mousepressed(15,15,1)
-local rows=G.OVERLAY_MENU.contents[4].nodes
+local rows=G.OVERLAY_MENU.contents[#G.OVERLAY_MENU.contents].nodes
 local function label(i)
     local metric=rows[2].nodes[i-1].nodes
     return metric[3].nodes[1].config.text..'    '..metric[2].nodes[1].config.text
@@ -198,7 +199,7 @@ history=history:gsub('\tU33550\t','\tV4\t',1)
 history=history..('2\tV4\tb_red\t1\tW\n'):rep(20)
 fresh()
 love.mousepressed(15,15,1)
-rows=G.OVERLAY_MENU.contents[4].nodes
+rows=G.OVERLAY_MENU.contents[#G.OVERLAY_MENU.contents].nodes
 assert(label(3):find('20 胜  0 负    100.0%',1,true))
 assert(label(4):find('2 胜  4 负    33.3%',1,true))
 mode='stellar-26-grpo-r169'
