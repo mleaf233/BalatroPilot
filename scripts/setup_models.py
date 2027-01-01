@@ -132,6 +132,9 @@ def main():
         deploy(key, repair="--repair" in sys.argv[2:])
         report("CHECK")
         subprocess.run([*cmd, "check", "--model", key], env=env, cwd=ROOT, check=True)
+    if "--no-mod" in sys.argv[2:]:
+        print("AI 已准备好，未安装游戏 Mod。")
+        return
     report("MOD")
     subprocess.run([*cmd, "install"], env=env, cwd=ROOT, check=True)
     if os.environ.get("BP_LAUNCHER") == "1":

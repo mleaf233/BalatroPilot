@@ -23,7 +23,9 @@ AI setup requires internet access. Follow the prompts to install Lovely and the 
 
 </details>
 
-PCs use local AI by default. Phones start offline. To use another computer, open **Settings → AI connection**, choose **Remote AI**, paste the [connection code](docs/remote.md#english) and check the server before connecting.
+**Prefer scripts?** Run `Start-JimboMind.cmd` or `Start-U33550.cmd` and choose local, LAN or public HTTPS. A PC hosting AI for another device needs no game installation.
+
+Phones start offline. On the same Wi-Fi, choose LAN on the PC. On the phone, open **Settings → AI connection → Connect to remote AI**, paste the entire code and verify the address. [LAN and public setup](docs/remote.md#english)
 
 ## In-game controls
 

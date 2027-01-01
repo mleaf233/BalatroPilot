@@ -1,45 +1,51 @@
 # 远程 AI
 
-模型在 Windows x64 主机运行。游戏端只需要能加载 BalatroPilot 的 Lovely 环境，以及 LÖVE 线程和支持 POST 的 `https` 模块。使用 h-launcher 时安装独立 Mod 包即可，无需修改启动器。
+Windows x64 电脑跑模型，手机或另一台电脑负责游戏和回放。作为服务端的电脑不需要 Balatro、Lovely 或图形启动器。手机使用 h-launcher 加载独立 Mod 包即可。
 
-## 玩家连接
+## 同一 Wi-Fi
 
-1. 向服务提供者索取连接码，格式为 `https://ai.example.com:8443 访问密钥`。只使用你信任的服务器。
-2. 复制整行，在游戏内打开「设置 → AI 连接」，选择「远程 AI」或手机上的「连接远程 AI」。
-3. 点击「粘贴连接码」，核对服务器地址后点「确认连接」。状态变为「已连接」后，回到牌桌即可开启托管。
-4. 选择「更换服务器」可重新粘贴连接码。「断开连接」或切到「本机 AI」会清除保存的远程密钥。回放无需联网。
+1. 先关闭已有的顾问服务。在电脑上双击 `Start-JimboMind.cmd` 或 `Start-U33550.cmd`。首次启动按提示准备模型，可选国内镜像。
+2. 选 **2 局域网**。若有多张网卡，选连接同一路由器的 Wi-Fi 或以太网网卡。只允许受信任的专用网络通过防火墙。
+3. 等待「已就绪」，将 `lan://` 开头的整行连接码私下复制到手机。保持脚本窗口打开。
+4. 游戏内打开「设置 → AI 连接 → 连接远程 AI」（电脑端为「远程 AI」），点「粘贴连接码」，核对 IP 和端口后确认。看到「已连接 / 局域网 AI」即可使用。
 
-「网络延迟」来自空闲时的心跳往返，「上次响应」还包含模型推理和等待游戏更新的时间。暂时没有测量结果时显示 `--`。
+**连不上时**，确认两台设备在同一子网，关闭访客网络的设备隔离或改用家庭 Wi-Fi。检查电脑防火墙是否允许该专用网络访问 TCP 27842。电脑 IP 变化后，请点「更换服务器」粘贴新码。
 
-远程模式会把公开局面和被拒绝的动作发给服务端。连接信息以明文保存在游戏存档目录的 `BalatroPilot/connection.txt`，其他能读取存档的模组也能看到。请清空剪贴板，分享存档前清除密钥。
+## 脚本参数
 
-## 搭建服务
-
-1. 先用 Windows 启动器安装所需模型，再关闭本机顾问。在玩家包的 `resources` 目录或源码根目录打开 PowerShell。
-2. 准备可从外网到达的主机、域名、与域名匹配且客户端信任的 TLS 证书链及私钥。示例使用 TCP 8443，请按需配置防火墙和端口转发。请勿转发本机 TCP 27841。
-3. 在私人目录生成访问密钥，只需生成一次。替换下面的证书路径并启动服务。
+两个脚本参数相同。双击后按回车默认选本机。也可以在脚本所在目录用 PowerShell 直接启动。
 
 ```powershell
-.\Pilot.cmd keygen "$HOME\pilot-access.key"
-.\Pilot.cmd serve --model jimbomind-v2 --https 0.0.0.0 --port 8443 --cert C:\tls\fullchain.pem --key C:\tls\privkey.pem --access-file "$HOME\pilot-access.key"
+.\Start-JimboMind.cmd local
+.\Start-U33550.cmd lan
+.\Start-JimboMind.cmd lan --bind 192.168.1.25 --port 27842
 ```
 
-如需 U33550，改用 `--model u33550`。使用下列命令将域名和访问密钥复制到剪贴板，通过私密渠道传给游戏端。请勿发送证书私钥。
+本机模式会同步 Mod，请自行启动游戏。局域网和公网模式跳过 Mod 安装。多张网卡无人值守启动时，用 `--bind` 指定本机内网 IP。
+
+## 公网 HTTPS
+
+选 **3 公网 HTTPS**，按提示输入对外域名或 IP、客户端信任的 PEM 证书链路径和证书私钥路径。也可直接运行以下命令。
 
 ```powershell
-Set-Clipboard ("https://ai.example.com:8443 " + (Get-Content -Raw "$HOME\pilot-access.key").Trim())
+.\Start-JimboMind.cmd public --address ai.example.com --cert "C:\tls\fullchain.pem" --key "C:\tls\privkey.pem" --port 8443
 ```
 
-一个服务同时供一局使用。出现「AI 正在使用中」时，请断开原设备，或等旧会话空闲 15 秒。断网会暂停托管，恢复后需手动开启。若密钥泄露，用新文件生成密钥并重启服务。旧环境提示缺少 h11 时，请用启动器「修复安装」。
+脚本检查证书有效期、域名或 IP 以及私钥，默认监听所有 IPv4 网卡的 TCP 8443。可用 `--bind` 限定地址。自行配置公网路由、防火墙及必要的端口转发，保持对外和监听端口一致。**不要转发本机 27841 或局域网 27842。** 游戏端粘贴 `https://` 开头的整行连接码。请勿分享证书私钥。
+
+## 密钥和会话
+
+- 连接码包含地址和访问密钥。脚本分别在 `%USERPROFILE%\.balatropilot\lan.key` 和 `public.key` 生成并复用密钥。只在交互终端显示完整连接码，重定向输出时仅显示地址和文件路径。
+- 如需轮换，停止服务，移走对应的密钥文件后重新启动，重新配对。也可以用 `Pilot.cmd keygen 路径` 生成新文件，用 `--access-file 路径` 指定。玩家包的 `Pilot.cmd` 在 `resources` 下。已有 HTTPS 部署可继续用 `Pilot.cmd serve --https IP --cert PEM --key PEM --access-file FILE`。
+- 只连接可信电脑。服务端接收公开局面及被拒绝的动作。游戏在存档目录的 `BalatroPilot/connection.txt` 明文保存连接码，其他模组可能读取。使用后清空剪贴板，分享存档前点「断开连接」或切回本机。
+- 一次只能连接一局。旧会话空闲 15 秒释放。断线会暂停托管，重连后需手动恢复。网络延迟来自心跳，上次响应包含推理和游戏更新等待。回放可离线使用。
 
 ## English
 
-**Players** can use the standalone mod with Lovely, LÖVE threads and a POST-capable `https` module. Copy the entire line supplied by a trusted host, formatted as `https://ai.example.com:8443 ACCESS_KEY`. Open **Settings → AI connection**, choose **Remote AI** or **Connect to remote AI**, then **Paste connection code**. Check the address and select **Connect**. Wait for **Connected** before resuming play. **Change server** lets you paste a new code. **Disconnect** or **Local AI** removes the saved key.
+Run either model script on a Windows x64 PC. First run prepares the model. **1 Local** (Enter) installs the mod on that PC. **2 LAN** and **3 Public HTTPS** need no game or launcher on the host.
 
-**Network delay** measures an idle heartbeat round trip. **Last reply** includes inference and the wait for a game update. A dash means no sample is available yet.
+**LAN** — Choose the adapter connected to the same router as the phone. Allow TCP 27842 on your trusted private network only. Keep the window open and privately copy the whole `lan://` line. Use the standalone mod on the phone. Open **Settings → AI connection → Connect to remote AI → Paste connection code**, verify the address and connect. On desktop choose **Remote AI**. If needed, check subnet, guest isolation and firewall settings. Paste a new code if the PC's IP changes.
 
-The host receives the public board and rejected moves. Replays stay on the device. The game stores the key in plain text in `BalatroPilot/connection.txt` inside the save directory. Other mods may be able to read it. Clear your clipboard and remove the key before sharing saves.
+**Public HTTPS** — Supply the hostname or IP, a client-trusted PEM chain and its private key. The default is all IPv4 interfaces on TCP 8443. Configure routing and firewall access yourself. Share only the `https://` code. Never forward ports 27841 or 27842. See the PowerShell examples above for both scripts. Use `--bind` for a specific interface.
 
-**Hosts** should install a model on Windows x64, stop the local advisor and open PowerShell in the player's `resources` folder or the source root. Use the commands above to generate a private access key once and start the server. Substitute your own domain, trusted certificate chain and private key paths. Allow TCP 8443 through the firewall and configure forwarding as needed. Keep port 27841 local. Share only the HTTPS address and access key privately. To rotate credentials, generate a new access file and restart the server.
-
-One active session is allowed per server. A disconnected session expires after 15 idle seconds. Resume autoplay manually after reconnecting. Use **Repair** to install h11 in older environments.
+**Privacy** — Each mode reuses its own access key in `%USERPROFILE%\.balatropilot`. Move the corresponding key file and restart to rotate it. The console hides secrets when redirected. The host receives the public board and rejected moves. The game stores the code in plain text in `BalatroPilot/connection.txt` under the save directory. Clear the clipboard and disconnect before sharing saves. One session per host expires after 15 idle seconds. Resume autoplay manually after reconnecting. Replays work offline.

@@ -1,11 +1,20 @@
 -- Measure channel + socket + server round trips without frame pacing or game files.
 local clock=love.timer.getTime
 package.loaded['balatropilot.network']=require('network')
+package.loaded['balatropilot.lan']=require('lan')
+package.loaded['balatropilot.aead']=require('aead')
 local link=require('transport').new()
 
 local function measure()
     local args=love.arg.parseGameArguments(arg)
-    link.endpoint=assert(tonumber(args[1]))
+    local code=love.filesystem.read('pair.txt')
+    if code then
+        link.kind='remote'
+        link.endpoint,link.key=link.remoteCode(code)
+        assert(link:isLAN())
+    else
+        link.kind,link.endpoint,link.key='localAI',assert(tonumber(args[1])),nil
+    end
     local count=assert(tonumber(args[2]))
     local board=assert(love.filesystem.read('board.json'))
     local times={}

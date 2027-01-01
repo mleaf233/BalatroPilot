@@ -27,7 +27,7 @@ local function panel(nodes,height)
 end
 
 local function address(endpoint)
-    return endpoint:sub(9) -- includes the port, never the access key
+    return endpoint:match('^%a+://(.+)$') -- includes the port, never the access key
 end
 
 local function status(link,b,now)
@@ -42,7 +42,7 @@ local function status(link,b,now)
     end
     local mode=link:status(now)
     if mode then
-        local source=L(remote and '远程 AI' or '本机 AI')
+        local source=L(link:isLAN() and '局域网 AI' or remote and '远程 AI' or '本机 AI')
         local model=mode=='JimboMind-v2' and 'JimboMind v2' or mode=='V4' and 'U33550' or mode
         local restored=link.restored and now-link.restored<5
         local heading=L(restored and '已重新连接' or '已连接')..'  /  '..source
@@ -54,16 +54,18 @@ local function status(link,b,now)
         if restored then timing=L('点「托管」继续游戏') end
         return c.GREEN,heading,model,timing,model..'  /  '..source
     end
-    if link.error=='连接码无效' then
+    if link.error=='无法启用安全连接' then
+        return c.RED,L(link.error),L('请检查游戏运行环境'),L('仍可正常游戏和回放')
+    elseif link.error=='连接码无效' then
         return c.RED,L(link.error),L('请重新复制连接码'),L('选择「更换服务器」后重新粘贴')
     elseif link.error=='AI 正在使用中' then
         return c.GOLD,L(link.error),L('请先断开另一台设备'),L('空闲后将自动连接')
     elseif link.disconnected then
         return c.GOLD,L('连接已断开'),L('正在重新连接'),L('托管暂停，恢复后可手动开启')
     elseif not remote then
-        return c.GOLD,L('等待本机 AI'),L('请打开 BalatroPilot 启动器'),L('选择模型并启动，游戏会自动连接')
+        return c.GOLD,L('等待本机 AI'),L('请用脚本或启动器启动 AI'),L('选择模型并启动，游戏会自动连接')
     elseif link.error then
-        return c.RED,L('无法连接服务器'),L('请检查网络和电脑上的 AI'),L('正在自动重试')
+        return c.RED,L('无法连接服务器'),L(link:isLAN() and '请检查是否在同一局域网' or '请检查网络和电脑上的 AI'),L('正在自动重试')
     end
     return c.GOLD,L('正在连接'),L('正在验证连接码'),L('请稍候')
 end
@@ -164,7 +166,7 @@ function C.entry(link,b,back,switched,preview,openLibrary)
         show({
             line('远程 AI',.55,c.WHITE,.74),
             panel({
-                line('在电脑上启动远程 AI',.42,c.GOLD,.6),
+                line('在电脑上启动局域网或公网服务',.42,c.GOLD,.6),
                 line('复制电脑提供的整行连接码',.36,c.WHITE,.48),
                 line('在这里粘贴，核对服务器后再连接',.36,c.WHITE,.48)
             },2.26),
@@ -198,7 +200,7 @@ function C.entry(link,b,back,switched,preview,openLibrary)
             rows[#rows+1]=line(host:sub(i,i+39),#host>40 and .33 or .48,c.GOLD,.4)
         end
         show({
-            line('远程 AI',.55,c.WHITE,.7),
+            line(url:sub(1,6)=='lan://' and '局域网 AI' or '远程 AI',.55,c.WHITE,.7),
             panel(rows,1.8),
             line('连接后会发送公开牌局信息',.35,c.WHITE,.48),
             line('连接码将保存在本机，断开后清除',.31,c.UI.TEXT_LIGHT,.44),

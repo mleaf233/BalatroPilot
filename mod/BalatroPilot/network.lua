@@ -4,7 +4,8 @@ local outgoing,incoming,endpoint,key = ...
 local socket
 
 local function connect()
-    if key then
+    local lan=key and endpoint:sub(1,6)=='lan://'
+    if key and not lan then
         local https=require('https')
         local headers={Authorization='Bearer '..key,['Content-Type']='text/plain'}
         return function(frame)
@@ -18,8 +19,11 @@ local function connect()
     end
     socket=assert(require('socket').tcp())
     socket:settimeout(2,'t')
-    assert(socket:connect('127.0.0.1',endpoint))
+    local host,port='127.0.0.1',endpoint
+    if lan then host,port=endpoint:match('^lan://([%d.]+):(%d+)$') end
+    assert(socket:connect(host,tonumber(port)))
     assert(socket:setoption('tcp-nodelay',true))
+    if lan then return connectLAN(socket,key) end
     return function(frame,timeout)
         socket:settimeout(timeout or 5,'t')
         assert(socket:send(frame..'\n'))
@@ -58,7 +62,7 @@ local function worker()
         local ok,err=pcall(run)
         if socket then socket:close() socket=nil end
         if ok then return end
-        incoming:push((err=='auth' or err=='busy') and err or 'offline')
+        incoming:push((err=='auth' or err=='busy' or err=='unsupported') and err or 'offline')
         -- Discard queued snapshots from this session. A reconnect requires a fresh board.
         repeat
             local frame=outgoing:demand(key and 3 or 1)

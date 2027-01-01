@@ -118,7 +118,7 @@ def decide(policy, request, folder=None):
     return reply, duration
 
 
-def serve(folder: Path, profile, *, files=False, endpoint=None):
+def serve(folder: Path, profile, *, files=False, endpoint=None, on_ready=None):
     folder.mkdir(parents=True, exist_ok=True)
     # The launcher also checks this lock before installing or changing models.
     with (folder / "service.lock").open("a+b") as lock:
@@ -140,7 +140,11 @@ def serve(folder: Path, profile, *, files=False, endpoint=None):
         policy = load_advisor(profile)
 
         def ready():
-            print(f"{profile.name} 已就绪。默认仅建议，F9 单步，F10 开关托管。", flush=True)
+            print(f"{profile.name} 已就绪。", flush=True)
+            if on_ready:
+                on_ready()
+            elif not endpoint or not (endpoint.tls or endpoint.subnet):
+                print("默认仅建议，F9 单步，F10 开关托管。", flush=True)
             if os.environ.get("BP_LAUNCHER") == "1":
                 print("BP_READY", flush=True)
 

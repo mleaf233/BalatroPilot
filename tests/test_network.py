@@ -3,6 +3,8 @@
 from contextlib import contextmanager
 from dataclasses import replace
 from http.client import HTTPSConnection
+from ipaddress import IPv4Interface, IPv4Network
+from types import SimpleNamespace
 import os
 from pathlib import Path
 import shutil
@@ -14,7 +16,11 @@ import threading
 
 import pytest
 
-from balatropilot import ROOT
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+from balatropilot import ROOT, hosting, lan
 from balatropilot.network import Advisor, Endpoint, FRAME_LIMIT, listen
 
 BODY = b'{"token":"11-1","board":{"phase":"shop"},"rejected":["Buy"]}'
@@ -173,3 +179,102 @@ def test_https_auth_cert_keepalive_and_new_connections(tls, tmp_path):
             assert not (tmp_path / "last_error.json").exists()
         finally:
             client.close()
+
+
+def test_public_script_requires_matching_address_and_key(tls, tmp_path, monkeypatch, capsys):
+    endpoint, _ = tls
+    args = SimpleNamespace(mode="public", address="127.0.0.1", bind="127.0.0.1",
+                           cert=tmp_path/"cert.pem", key=tmp_path/"key.pem",
+                           port=8443, access_file=tmp_path/"access.txt")
+    calls = []
+
+    def serve(folder, profile, *, endpoint, on_ready):
+        calls.append(endpoint)
+        on_ready()
+
+    monkeypatch.setattr(hosting, "serve", serve)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    hosting.start(args, tmp_path, None)
+    assert calls[0].tls and calls[0].access == endpoint.access
+    assert f"https://127.0.0.1:8443 {endpoint.access.decode()}" in capsys.readouterr().out
+    assert not (tmp_path / "Mods").exists()
+    args.address = "wrong.example"
+    with pytest.raises(ValueError, match="不匹配"):
+        hosting.start(args, tmp_path, None)
+    assert len(calls) == 1
+
+
+def test_port_conflict_reports_address():
+    with running() as server:
+        host, port = server.server_address
+        with pytest.raises(RuntimeError, match=f"{port} 已被占用"):
+            listen(Endpoint(host, port), Policy(), "V4")
+
+
+def test_lan_address_scope():
+    for host in ("0.0.0.0", "127.0.0.1", "169.254.1.1", "8.8.8.8", "172.32.0.1"):
+        assert not lan.private(host)
+    for host in ("10.0.0.1", "172.16.0.1", "172.31.0.1", "192.168.0.1"):
+        assert lan.private(host)
+    with pytest.raises(ValueError):
+        listen(Endpoint("192.168.10.1", 0, subnet=IPv4Network("192.168.10.0/24")), Policy(), "V4")
+
+
+def test_lan_records_and_session_lifecycle(tmp_path, monkeypatch):
+    # Exercise a real server without binding a test service on any external interface.
+    monkeypatch.setattr(lan, "PRIVATE", (IPv4Network("127.0.0.0/8"),))
+    key = tmp_path / "lan.key"
+    hosting.generate_key(key)
+    endpoint = Endpoint.local_network(IPv4Interface("127.0.0.1/24"), None, key)
+    assert endpoint.port == 27842
+
+    @contextmanager
+    def connect(access=endpoint.access):
+        with socket.create_connection(server.server_address, timeout=3) as sock, sock.makefile("rb") as stream:
+            assert stream.read(4) == b"BPL1"
+            server_nonce = stream.read(32)
+            client_nonce = os.urandom(32)
+            material = HKDF(algorithm=hashes.SHA256(), length=64,
+                            salt=server_nonce + client_nonce, info=b"BPL1").derive(access)
+            tx, rx = ChaCha20Poly1305(material[:32]), ChaCha20Poly1305(material[32:])
+            sock.sendall(client_nonce)
+
+            def send(frame, seq):
+                header = (len(frame) + 16).to_bytes(4)
+                sock.sendall(header + tx.encrypt(seq.to_bytes(12), frame, header))
+
+            def receive(seq):
+                header = stream.read(4)
+                data = stream.read(int.from_bytes(header))
+                return rx.decrypt(seq.to_bytes(12), data, header)
+
+            yield send, receive, stream
+
+    with running(replace(endpoint, port=0), tmp_path) as server:
+        assert server.advisor.folder is None
+        assert not server.verify_request(None, ("127.0.1.1", 3333))
+        assert not server.verify_request(None, ("192.168.1.2", 3333))
+        with connect(b"x"*43) as (send, _, stream):
+            send(b"BP1", 0)
+            assert stream.read(1) == b""
+            assert not server.advisor.session
+        with connect() as (send, receive, stream):
+            send(b"BP1", 0)
+            session = receive(0).split(b"|")[2]
+            with connect() as (other_send, other_receive, _):
+                other_send(b"BP1", 0)
+                assert other_receive(0) == b"busy"
+            send(session + b" ping", 1)
+            assert receive(1) == b"pong"
+            send(session + b" - " + BODY, 2)
+            assert receive(2) == ANSWER
+            # A frame from a previous sequence must never reach the advisor.
+            send(session + b" - " + BODY, 2)
+            assert stream.read(1) == b""
+            assert len(server.advisor.policy.calls) == 1
+        with connect() as (send, receive, _):
+            send(b"BP1", 0)
+            next_session = receive(0).split(b"|")[2]
+            assert next_session != session
+            send(next_session + b" bye", 1)
+            assert receive(1) == b"bye"

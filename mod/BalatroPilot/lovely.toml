@@ -5,6 +5,18 @@ priority = 100
 
 [[patches]]
 [patches.module]
+source = "aead.lua"
+before = "main.lua"
+name = "balatropilot.aead"
+
+[[patches]]
+[patches.module]
+source = "lan.lua"
+before = "main.lua"
+name = "balatropilot.lan"
+
+[[patches]]
+[patches.module]
 source = "network.lua"
 before = "main.lua"
 name = "balatropilot.network"

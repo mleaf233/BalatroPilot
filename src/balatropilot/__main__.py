@@ -23,13 +23,19 @@ def main():
     commands.add_parser("models", help="列出已配置的模型")
     check = commands.add_parser("check", help="加载模型，可选用快照进行离线推理")
     check.add_argument("--snapshot", type=Path)
+    start = commands.add_parser("start", help="启动脚本菜单，或直接指定服务范围")
+    start.add_argument("model", help="jimbomind-v2 或 u33550")
+    start.add_argument("mode", nargs="?", choices=("local", "lan", "public"))
+    start.add_argument("--bind", help="局域网网卡 IPv4，或公网监听 IP")
+    start.add_argument("--address", help="公网连接码中的域名或 IP，不含协议和端口")
     run = commands.add_parser("serve", help="启动顾问服务")
     run.add_argument("--files", action="store_true", help="兼容旧版文件通信")
     run.add_argument("--https", metavar="IP", help="启用 HTTPS，指定服务器监听 IP")
-    run.add_argument("--port", type=int, help="本机默认 27841，HTTPS 默认 8443")
-    run.add_argument("--cert", type=Path, help="HTTPS 证书链 PEM")
-    run.add_argument("--key", type=Path, help="HTTPS 证书私钥 PEM")
-    run.add_argument("--access-file", type=Path, help="独立访问密钥文件")
+    for cmd in (start, run):
+        cmd.add_argument("--port", type=int, help="本机默认 27841，局域网 27842，HTTPS 8443")
+        cmd.add_argument("--cert", type=Path, help="HTTPS 证书链 PEM")
+        cmd.add_argument("--key", type=Path, help="HTTPS 证书私钥 PEM")
+        cmd.add_argument("--access-file", type=Path, help="独立访问密钥文件")
     generate = commands.add_parser("keygen", help="生成远程访问密钥，已有文件不会覆盖")
     generate.add_argument("path", type=Path)
     for cmd in (check, run):
@@ -46,12 +52,14 @@ def main():
     elif args.command == "rollback":
         rollback(save)
     elif args.command == "keygen":
-        import secrets
+        from .hosting import generate_key
 
-        fd = os.open(args.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="ascii") as out:
-            out.write(secrets.token_urlsafe(32))
+        generate_key(args.path)
         print("已生成访问密钥，请妥善保存。")
+    elif args.command == "start":
+        from .hosting import start as start_script
+
+        start_script(args, save, get_profile(args.model))
     elif args.command == "models":
         for key, p in profiles().items():
             missing = [str(path) for path in p.model_files if not path.is_file()]
@@ -94,6 +102,8 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         print("顾问已关闭。")
-    except (OSError, RuntimeError, ValueError, EOFError, subprocess.CalledProcessError) as exc:
+    except EOFError:
+        sys.exit("输入已结束，请在终端中选择服务范围或提供完整启动参数。")
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"BalatroPilot  {exc}", file=sys.stderr)
         sys.exit(1)

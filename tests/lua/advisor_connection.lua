@@ -4,6 +4,7 @@ local now,clip,saved,writeFail,started=0,'',nil,false,0
 local input,output
 local key=string.rep('k',43)
 local code='https://ai.example.com:8443 '..key
+local lan='lan://192.168.10.31:27842 '..key
 local function noop() end
 local function yes() return true end
 local function queue()
@@ -42,6 +43,8 @@ end
 loadMod('locale')
 loadMod('connection')
 loadMod('network')
+loadMod('aead')
+loadMod('lan')
 loadMod('jimbo')
 local T=loadMod('transport')
 
@@ -68,7 +71,7 @@ local function ui()
     end
     walk(G.OVERLAY_MENU)
     local s=table.concat(labels,' ')
-    assert(not s:find(key,1,true) and not s:find('https://',1,true))
+    assert(not s:find(key,1,true) and not s:find('://',1,true))
     assert(not buttons.bp_files and not s:find('文件兼容') and not s:find('Legacy files'))
     if G.SETTINGS.language=='en' then assert(not s:find('[\228-\233]'),s) end
     return s,buttons
@@ -101,6 +104,10 @@ click('bp_remote')
 click('bp_paste')
 see('Copy a connection code first')
 for _,invalid in ipairs({'off','files','localAI','http://host '..key,'https://host:0 '..key,
+    'lan://127.0.0.1:1234 '..key,'lan://example.com:234 '..key,'lan://0.0.0.0:123 '..key,
+    'lan://10.2.3.4 '..key,'lan://172.32.1.1:22 '..key,'lan://172.15.1.1:22 '..key,
+    'lan://192.168.0.256:44 '..key,'lan://10.01.1.1:44 '..key,'lan://8.8.8.8:44 '..key,
+    'lan://192.168.0.1:0 '..key,'lan://192.168.0.1:65536 '..key,'lan://10.0.0.1:44 short',
     'https://host:65536 '..key,'https://a..b '..key,'https://user@host '..key,'https://host key'}) do
     clip=invalid
     click('bp_paste')
@@ -174,6 +181,26 @@ f.bp_connection()
 click('bp_local')
 assert(legacy.kind=='localAI' and saved=='localAI')
 
+for _,ip in ipairs({'10.0.0.1','172.16.0.2','172.31.1.255','192.168.0.1'}) do
+    assert(T.remoteCode('lan://'..ip..':27842 '..key))
+end
+click('bp_remote')
+clip=lan
+click('bp_paste')
+see('LAN AI')
+see('192.168.10.31:27842')
+assert(saved=='localAI')
+click('bp_confirm')
+assert(saved==lan and T.new():isLAN())
+legacy:poll(now)
+output:push('online U33550')
+legacy:poll(now)
+now=now+.3
+f.bp_link_status()
+see('Connected  /  LAN AI')
+click('bp_off')
+assert(saved=='off' and not legacy.key)
+
 -- A mobile install starts offline, including when a desktop config was copied.
 for _,os in ipairs({'iOS','Android'}) do
     platform=os
@@ -206,4 +233,13 @@ for _,os in ipairs({'iOS','Android'}) do
     see('断开连接')
     click('bp_off')
     assert(mobile.kind=='off' and not mobile.key)
+    click('bp_remote')
+    clip=lan
+    click('bp_paste')
+    see('局域网 AI')
+    see('192.168.10.31:27842')
+    click('bp_confirm')
+    assert(Mobile.new():isLAN())
+    click('bp_off')
+    assert(saved=='off')
 end

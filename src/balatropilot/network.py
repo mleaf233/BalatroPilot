@@ -1,5 +1,6 @@
-"""One advisor session over loopback TCP or authenticated HTTPS."""
+"""One advisor session over loopback TCP, paired LAN or authenticated HTTPS."""
 
+import errno
 import ipaddress
 import re
 import secrets
@@ -10,6 +11,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from . import lan
 from .service import LIMIT, decide, decode
 
 try:
@@ -22,12 +24,27 @@ FRAME_LIMIT = LIMIT + 128
 LEASE = 15
 
 
+def read_access(path):
+    access = path.read_bytes().strip()
+    if not re.fullmatch(rb"[\w-]{43}", access):
+        raise ValueError("访问密钥无效，请使用 keygen 生成")
+    return access
+
+
 @dataclass(frozen=True)
 class Endpoint:
     host: str = "127.0.0.1"
     port: int = 27841
     tls: ssl.SSLContext | None = None
     access: bytes = field(default=b"", repr=False)
+    subnet: ipaddress.IPv4Network | None = None
+
+    @classmethod
+    def local_network(cls, interface, port, access_file):
+        if port is not None and not 1 <= port <= 65535:
+            raise ValueError("端口范围为 1–65535")
+        return cls(str(interface.ip), port or lan.PORT, access=read_access(access_file),
+                   subnet=interface.network)
 
     @classmethod
     def configure(cls, host, port, cert, key, access_file):
@@ -39,9 +56,7 @@ class Endpoint:
             raise ValueError("远程服务需要 --https IP --cert PEM --key PEM --access-file FILE")
         if h11 is None:
             raise RuntimeError("请重新运行 Setup.cmd 或 uv sync 安装 HTTPS 依赖 h11")
-        access = access_file.read_bytes().strip()
-        if not re.fullmatch(rb"[\w-]{43}", access):
-            raise ValueError("访问密钥无效，请使用 keygen 生成")
+        access = read_access(access_file)
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.minimum_version = ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(cert, key)
@@ -109,15 +124,33 @@ class Advisor:
             self.lock.release()
 
 
+class Lines:
+    def __init__(self, sock, stream):
+        self.sock, self.stream = sock, stream
+
+    def read(self, limit):
+        line = self.stream.readline(limit + 1)
+        if not line.endswith(b"\n"):
+            raise ConnectionError("incomplete line")
+        return line[:-1]
+
+    def write(self, data):
+        self.sock.sendall(data + b"\n")
+
+
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
         sock = self.request
         try:
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             sock.settimeout(LEASE)
-            tls = self.server.endpoint.tls
+            endpoint = self.server.endpoint
+            tls = endpoint.tls
             if not tls:
-                return self.tcp(sock)
+                with sock.makefile("rb") as stream:
+                    frames = (lan.Records(sock, stream, endpoint.access)
+                              if endpoint.subnet else Lines(sock, stream))
+                    return self.tcp(frames)
             with tls.wrap_socket(sock, server_side=True) as conn:
                 try:
                     self.http(conn)
@@ -127,30 +160,29 @@ class Handler(socketserver.BaseRequestHandler):
             # Peer closed, timed out or failed TLS negotiation.
             return
 
-    def tcp(self, sock):
+    def tcp(self, frames):
         exchange = self.server.advisor.exchange
-        with sock.makefile("rb") as stream:
-            if stream.readline(6) != b"BP1\n":
-                return
-            status, greeting = exchange(b"BP1")
-            if status != 200:
-                sock.sendall(b"busy\n")
-                return
-            session = greeting.rsplit(b"|", 1)[1]
-            try:
-                sock.sendall(greeting + b"\n")
-                while True:
-                    frame = stream.readline(FRAME_LIMIT + 1)
-                    if not frame.endswith(b"\n") or not frame.startswith(session + b" "):
-                        return
-                    status, reply = exchange(frame[:-1])
-                    if status != 200:
-                        return
-                    sock.sendall(reply + b"\n")
-                    if reply == b"bye":
-                        return
-            finally:
-                exchange(session + b" bye")
+        if frames.read(3) != b"BP1":
+            return
+        status, greeting = exchange(b"BP1")
+        if status != 200:
+            frames.write(b"busy")
+            return
+        session = greeting.rsplit(b"|", 1)[1]
+        try:
+            frames.write(greeting)
+            while True:
+                frame = frames.read(FRAME_LIMIT)
+                if not frame.startswith(session + b" "):
+                    return
+                status, reply = exchange(frame)
+                if status != 200:
+                    return
+                frames.write(reply)
+                if reply == b"bye":
+                    return
+        finally:
+            exchange(session + b" bye")
 
     def http(self, sock):
         conn = h11.Connection(h11.SERVER)
@@ -223,6 +255,10 @@ class Server(socketserver.ThreadingTCPServer):
         super().__init__((endpoint.host, endpoint.port), Handler)
 
     def verify_request(self, request, client_address):
+        subnet = self.endpoint.subnet
+        if subnet and (not lan.private(client_address[0])
+                       or ipaddress.IPv4Address(client_address[0]) not in subnet):
+            return False
         return self.slots.acquire(blocking=False)
 
     def process_request_thread(self, request, client_address):
@@ -239,10 +275,22 @@ class Server(socketserver.ThreadingTCPServer):
 
 
 def listen(endpoint, policy, mode, folder=None):
-    if endpoint.tls:
+    if endpoint.subnet:
+        if (endpoint.tls or not lan.private(endpoint.host)
+                or ipaddress.IPv4Address(endpoint.host) not in endpoint.subnet
+                or not re.fullmatch(rb"[\w-]{43}", endpoint.access)):
+            raise ValueError("局域网需要本机内网地址和访问密钥")
+        folder = None
+    elif endpoint.tls:
         if not endpoint.access:
             raise ValueError("HTTPS 需要访问密钥")
         folder = None
     elif endpoint.host != "127.0.0.1" or endpoint.access:
         raise ValueError("明文 TCP 仅限本机")
-    return Server(endpoint, Advisor(policy, mode, folder))
+    try:
+        return Server(endpoint, Advisor(policy, mode, folder))
+    except OSError as exc:
+        if exc.errno != errno.EADDRINUSE and getattr(exc, "winerror", None) != 10048:
+            raise
+        hint = "请先关闭原来的顾问。" if not endpoint.access else "请关闭原服务或用 --port 换一个端口。"
+        raise RuntimeError(f"{endpoint.host}:{endpoint.port} 已被占用。{hint}") from None
