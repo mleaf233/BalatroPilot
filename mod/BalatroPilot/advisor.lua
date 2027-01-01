@@ -9,9 +9,8 @@ do
         local fs, clock = love.filesystem, love.timer.getTime
         local dir = 'BalatroPilot/'
         local link = require('balatropilot.transport').new()
-        -- Fast retains the former Max cadence. Turbo shortens the observation
-        -- window but still gives the HUD a frame before dispatch.
-        local speeds = {3.5,1.8,0,0,0}
+        -- Fast previews each action briefly. Turbo rechecks on the next tick.
+        local speeds = {3.5,1.8,.55,0,0}
         local pollInterval = {.12,.12,.05,.025}
         local settleTime = {.32,.32,.15,.05}
         local speedFile=dir..'speed.txt'

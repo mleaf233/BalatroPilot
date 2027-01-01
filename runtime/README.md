@@ -1,6 +1,10 @@
 # Windows 运行时
 
-首次使用请从项目根目录双击 `Setup.cmd`。它会准备项目专用 Python 3.12 环境、选择并下载运行时和模型，验证文件后加载测试，再安装 Mod。
+双击 `Setup.cmd` 选择模型。安装器会校验运行时和模型，测试加载后再安装 Mod。
+
+源码目录中的启动器和脚本会检查 `.venv` 的 Python 版本、架构和 AI 依赖。检查通过就直接复用，缺失或不兼容时使用独立的 `.tools/player` 环境（Python 3.12）。安装和修复都不会向 `.venv` 写入依赖。发行包始终使用 `resources/.tools/player`。
+
+安装器将 uv 下载缓存放在 `.tools/cache`（发行包为 `resources/.tools/cache`）。原有系统缓存和手动运行 uv 时的配置保持不变。
 
 运行时 ZIP 通过 BalatroPilot GitHub Release 分发，不纳入 Git。固定版本号和 SHA-256 清单位于 `runtime/runtime-v1.json`。ZIP 内包含对应的 Windows x64、Python 3.12+ 兼容原生模块及必要的 Python 接口。
 

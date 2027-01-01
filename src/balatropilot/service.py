@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import sys
 import tempfile
 import threading
 import time
@@ -71,15 +72,18 @@ def process(folder: Path, policy, previous: str | None, *, on_request=None):
     return token
 
 
-def decide(policy, request, folder=None):
+def decide(policy, request, folder=None, *, session=None):
     """Remote calls omit the diagnostic folder to keep snapshots private."""
     token = request["token"]
     start = time.monotonic()
     try:
+        options = {"session": session} if session is not None else {}
         reply = policy.advise_snapshot(
-            request["board"], request.get("rejected", ()), episode=token.rsplit("-", 1)[0]
+            request["board"], request.get("rejected", ()), episode=token.rsplit("-", 1)[0], **options
         )
     except Exception as exc:
+        if session is not None and isinstance(exc, (OSError, EOFError, RuntimeError)):
+            raise  # A dead worker lost all contexts. Force fresh handshakes.
         board = request.get("board")
         phase = str(board.get("phase")) if isinstance(board, dict) else None
         scene = {
@@ -118,7 +122,7 @@ def decide(policy, request, folder=None):
     return reply, duration
 
 
-def serve(folder: Path, profile, *, files=False, endpoint=None, on_ready=None):
+def serve(folder: Path, profile, *, files=False, endpoints=(), max_clients=4, on_ready=None):
     folder.mkdir(parents=True, exist_ok=True)
     # The launcher also checks this lock before installing or changing models.
     with (folder / "service.lock").open("a+b") as lock:
@@ -143,7 +147,7 @@ def serve(folder: Path, profile, *, files=False, endpoint=None, on_ready=None):
             print(f"{profile.name} 已就绪。", flush=True)
             if on_ready:
                 on_ready()
-            elif not endpoint or not (endpoint.tls or endpoint.subnet):
+            elif not endpoints or endpoints[0].kind == "local":
                 print("默认仅建议，F9 单步，F10 开关托管。", flush=True)
             if os.environ.get("BP_LAUNCHER") == "1":
                 print("BP_READY", flush=True)
@@ -154,17 +158,39 @@ def serve(folder: Path, profile, *, files=False, endpoint=None, on_ready=None):
                 ready()
                 poll(folder, policy)
             else:
-                from .network import Endpoint, listen
+                from .network import Endpoint, listeners
 
-                with listen(endpoint or Endpoint(), policy, profile.mode, folder) as server:
-                    print(f"顾问监听 {server.server_address}", flush=True)
+                with listeners(endpoints or [Endpoint()], policy, profile.mode, folder, max_clients) as servers:
+                    for server in servers:
+                        host, port = server.server_address
+                        print(f"顾问监听 {host}:{port}", flush=True)
+                    primary = servers[0]
+                    if os.name == "nt" and sys.stdin.isatty() and sys.stdout.isatty():
+                        primary.monitor = console_status(primary.advisor)
                     ready()
-                    server.serve_forever()
+                    primary.serve_forever(poll_interval=.25)
         finally:
             if hasattr(policy, "close"):
                 policy.close()
             if files:
                 publish(folder / "alive.txt", "0")
+
+
+def console_status(advisor):
+    import msvcrt
+
+    print(f"最多连接 {advisor.limit} 台设备，按 S 查看连接和最近推理耗时。")
+    count = 0
+
+    def update():
+        nonlocal count
+        requested = msvcrt.kbhit() and msvcrt.getwch().lower() == "s"
+        status = advisor.status()
+        if requested or len(status) != count:
+            print(*status, sep="\n  ", flush=True)
+            count = len(status)
+
+    return update
 
 
 def poll(folder: Path, policy):

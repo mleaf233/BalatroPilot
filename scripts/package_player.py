@@ -17,7 +17,8 @@ def package():
         subprocess.run(["dotnet", "publish", "launcher/BalatroPilot.csproj", "-c", "Release",
                         "-p:NuGetAudit=false", "-o", str(folder / "bin")], cwd=ROOT, check=True)
         exe = folder / "bin/BalatroPilot.exe"
-        resources = ["Pilot.cmd", "Setup.cmd", "launchers/Start.cmd", "pyproject.toml", "uv.lock",
+        resources = ["Pilot.cmd", "Setup.cmd", "launchers/Start.cmd", "launchers/Python.cmd",
+                     "pyproject.toml", "uv.lock",
                      "LICENSE", "runtime/runtime-v1.json",
                      "scripts/bootstrap.ps1", "scripts/setup_models.py", "scripts/mirrors.json",
                      "scripts/vcredist.ps1",
@@ -46,7 +47,10 @@ def package():
                 raise ValueError("Launcher rendering failed")
             shutil.copyfile(preview, DIST/f"launcher-{lang}.png")
         archive.replace(target)
-        shutil.copyfile(exe, ROOT/"BalatroPilot.exe")
+        # Never truncate the working launcher if the copy fails.
+        staged = folder / "BalatroPilot.exe"
+        shutil.copyfile(exe, staged)
+        staged.replace(ROOT/"BalatroPilot.exe")
     print(target)
 
 

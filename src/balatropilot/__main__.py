@@ -27,11 +27,13 @@ def main():
     start.add_argument("model", help="jimbomind-v2 或 u33550")
     start.add_argument("mode", nargs="?", choices=("local", "lan", "public"))
     start.add_argument("--bind", help="局域网网卡 IPv4，或公网监听 IP")
+    start.add_argument("--lan-bind", metavar="IP", help="公网模式同时提供局域网连接的内网 IP")
     start.add_argument("--address", help="公网连接码中的域名或 IP，不含协议和端口")
     run = commands.add_parser("serve", help="启动顾问服务")
     run.add_argument("--files", action="store_true", help="兼容旧版文件通信")
     run.add_argument("--https", metavar="IP", help="启用 HTTPS，指定服务器监听 IP")
     for cmd in (start, run):
+        cmd.add_argument("--max-clients", type=int, default=4, help="最大同时连接数，默认 4")
         cmd.add_argument("--port", type=int, help="本机默认 27841，局域网 27842，HTTPS 8443")
         cmd.add_argument("--cert", type=Path, help="HTTPS 证书链 PEM")
         cmd.add_argument("--key", type=Path, help="HTTPS 证书私钥 PEM")
@@ -90,11 +92,11 @@ def main():
             from .network import Endpoint
 
             endpoint = Endpoint.configure(args.https, args.port, args.cert, args.key, args.access_file)
-            serve(save / MOD, profile, endpoint=endpoint)
+            serve(save / MOD, profile, endpoints=[endpoint], max_clients=args.max_clients)
         elif args.files:
             serve(save / MOD, profile, files=True)
         else:
-            serve(save / MOD, profile)
+            serve(save / MOD, profile, max_clients=args.max_clients)
 
 
 if __name__ == "__main__":

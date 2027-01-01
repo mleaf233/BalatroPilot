@@ -1,5 +1,6 @@
 local A = require('balatropilot.actions')
 local L = require('balatropilot.locale')
+local utf8 = require('utf8')
 local H = {}
 local labels = {SelectBlind='挑战盲注', SkipBlind='跳过盲注', RerollBoss='重掷首领',
     CashOut='兑现奖励', NextRound='离开商店', Reroll='刷新商店', SkipPack='跳过卡包',
@@ -51,8 +52,43 @@ function H.describe(a)
     return title,detail
 end
 local ink,shadow,dim = {.125,.16,.17,1},{0,0,0,.35},{.79,.86,.86,1}
-local font,pixel
 local platform = love.system and love.system.getOS()
+
+-- Keep metrics in units of one UI line, independent of the font's render resolution.
+local function layout(s,font)
+    local line={value=s,font=font,face=font.FONT,width=0}
+    local function append(part,style)
+        local face,offset=style.FONT,style.TEXT_OFFSET
+        local sy=1/(face:getHeight()*(style.TEXT_HEIGHT_SCALE or 1))
+        local sx=sy*(style.squish or 1)
+        line[#line+1]={value=part,face=face,sx=sx,sy=sy,
+            x=line.width+(offset and offset.x or 0)*sy,y=(offset and offset.y or 0)*sy-.5}
+        line.width=line.width+face:getWidth(part)*sx
+    end
+    if font.FONT:hasGlyphs(s) or not G.FONTS then
+        append(s,font)
+        return line
+    end
+    -- Split only at missing glyphs. Never change the game's shared Font objects.
+    local start,active=1,font
+    for i,code in utf8.codes(s) do
+        local style=font
+        if not font.FONT:hasGlyphs(code) then
+            for _,other in ipairs(G.FONTS) do
+                if other.FONT and other.FONT:hasGlyphs(code) then style=other break end
+            end
+        end
+        if style~=active then
+            if i>start then append(s:sub(start,i-1),active) end
+            start,active=i,style
+        end
+    end
+    append(s:sub(start),active)
+    return line
+end
+
+-- Cache by draw position so changing scores and card names can't grow the cache.
+local lines={}
 local function marker(c,colour,pulse)
     if not (c and c.VT and G.ROOM) then return end
     local t,g = c.VT,love.graphics
@@ -89,8 +125,8 @@ function H.draw(b,resultBar)
         for _,i in ipairs(a.ids) do marker(hand.cards[i],tint,pulse) end
         marker(A.entity(a),tint,pulse)
     end
-    font = font or g.newFont('resources/fonts/NotoSansSC-Bold.ttf',32)
-    pixel = pixel or g.newFont('resources/fonts/m6x11plus.ttf',32)
+    local font=G.LANG and G.LANG.font
+    if not (font and font.FONT) then font={FONT=g.getFont()} end
     local u33550 = b.mode=='U33550'
     local jimbo = b.mode=='JimboMind-v2'
     local showWin = not b.replay and (u33550 or jimbo) and b.config.showWin
@@ -106,20 +142,29 @@ function H.draw(b,resultBar)
     end
     g.translate(x,y)
     g.scale(unit,unit)
-    local function text(value,x,y,size,col,max,centered,face,raised)
+    local index=0
+    local function text(value,x,y,size,col,max,centered,raised)
         local s = tostring(L(value))
-        face = face or font
-        local width = face:getWidth(s)
-        local z = math.min(size/32,(max or 252)/math.max(1,width))
-        if centered then x=x-width*z/2 end
-        y=y-face:getHeight()*z/2
-        g.setFont(face)
-        if raised then
-            g.setColor(shadow)
-            g.print(s,x,y+2,0,z,z)
+        if s=='' then return end
+        index=index+1
+        local line=lines[index]
+        if not line or line.value~=s or line.font~=font or line.face~=font.FONT then
+            line=layout(s,font)
+            lines[index]=line
         end
-        g.setColor(col)
-        g.print(s,x,y,0,z,z)
+        if line.width>0 then size=math.min(size,(max or 252)/line.width) end
+        if centered then x=x-line.width*size/2 end
+        for _,run in ipairs(line) do
+            local left,top=x+run.x*size,y+run.y*size
+            local sx,sy=run.sx*size,run.sy*size
+            g.setFont(run.face)
+            if raised then
+                g.setColor(shadow)
+                g.print(run.value,left,top+2,0,sx,sy)
+            end
+            g.setColor(col)
+            g.print(run.value,left,top,0,sx,sy)
+        end
     end
     local function box(col,x,y,bw,bh,r)
         g.setColor(col)
@@ -140,8 +185,8 @@ function H.draw(b,resultBar)
         local cy=top+22+offset
         if label then
             local hotkey=shortcut and not mobile
-            text(label,left+bw/2,cy-(hotkey and 7 or 0),17,disabled and dim or white,bw-10,true,nil,true)
-            if hotkey then text(shortcut,left+bw/2,cy+11,15,dim,bw-12,true,pixel) end
+            text(label,left+bw/2,cy-(hotkey and 7 or 0),17,disabled and dim or white,bw-10,true,true)
+            if hotkey then text(shortcut,left+bw/2,cy+11,15,dim,bw-12,true) end
         end
         return cy
     end
@@ -156,8 +201,7 @@ function H.draw(b,resultBar)
         or b.mode=='nucleus-01-finish' and '星核 01 末手'
         or b.mode=='nucleus-01' and '星核 01'
         or u33550 and 'U33550' or 'BalatroPilot'
-    local ascii=not title:find('[^ -~]')
-    text(title,12,20,ascii and 23 or 16,white,106,false,ascii and pixel or font,true)
+    text(title,12,20,L.is_chinese() and 17 or 23,white,101,false,true)
     local status=b.replay and (b.auto and '播放中' or '已暂停') or b.loop and '持续托管'
         or b.auto and (love.window.hasFocus() and '托管中' or '后台托管') or (not b.mode and '离线' or '顾问')
     if not L.is_chinese() then
@@ -166,8 +210,8 @@ function H.draw(b,resultBar)
     end
     local light=b.auto and mint or gold
     box(light,13,40,9,9,2)
-    text(status,28,44,15,light,62)
-    if not mobile then text(not b.mode and not b.auto and 'F6' or 'F10',93,44,17,dim,25,false,pixel) end
+    text(status,28,44,15,light,mobile and 85 or 59)
+    if not mobile then text(not b.mode and not b.auto and 'F6' or 'F10',93,44,17,dim,25) end
     local retry = b.error or (b.route and b.route.blocked) or b.jmWarned
     local library = not b.mode and not b.auto and not b.replay
     local locked = not b.auto and (b.jmWarned or G.deck_preview or G.GAME.won or G.STATE==G.STATES.GAME_OVER
@@ -175,13 +219,13 @@ function H.draw(b,resultBar)
     local cy=button(library and 'f6' or 'f10',122,8,104,b.auto and red or palette.BLUE,nil,locked)
     local fg=locked and dim or white
     if b.auto then
-        box(fg,137,cy-8,5,16,1)
-        box(fg,146,cy-8,5,16,1)
+        box(fg,132,cy-8,5,16,1)
+        box(fg,141,cy-8,5,16,1)
     else
         g.setColor(fg)
-        g.polygon('fill',138,cy-9,152,cy,138,cy+9)
+        g.polygon('fill',132,cy-9,146,cy,132,cy+9)
     end
-    text(b.auto and '暂停' or library and '回放' or b.replay and '播放' or '托管',183,cy,22,fg,58,true,nil,true)
+    text(b.auto and '暂停' or library and '回放' or b.replay and '播放' or '托管',182,cy,22,fg,62,true,true)
     if resultBar then
         text('结算',254,31,16,gold,40,true)
         return
@@ -233,7 +277,7 @@ function H.draw(b,resultBar)
     box(edge,8,64,268,35,6)
     text(b.unsaved and '回放未保存，打开回放库重试' or stats,142,81,17,b.unsaved and red or white,250,true)
     box(ink,8,104,268,79,7)
-    text(a and a.title or b.status,142,126,24,a and tint or white,248,true,nil,true)
+    text(a and a.title or b.status,142,126,24,a and tint or white,248,true,true)
     text(a and a.detail or b.hint or '等待牌桌稳定',142,155,17,dim,248,true)
     local ratio = a and b.auto and (b.delay==0 and 1 or math.min(1,b.elapsed/b.delay)) or 0
     box(base,16,173,252,4,2)

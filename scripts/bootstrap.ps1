@@ -2,6 +2,7 @@ $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path $PSScriptRoot)
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Windows x64 required' }
 $tools = New-Item -ItemType Directory -Path .tools -Force
+$env:UV_CACHE_DIR = Join-Path $tools.FullName 'cache'
 $mirror = $null
 if ($env:BP_MIRROR -eq 'cn') {
     $mirror = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'mirrors.json') -Raw | ConvertFrom-Json

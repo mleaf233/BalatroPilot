@@ -32,8 +32,8 @@ class _Engine:
             raise RuntimeError("JimboMind 缺少实机接口，请按 runtime/README.md 构建")
         self.model = Advisor(profile.weights, profile.threads)
 
-    def advise_snapshot(self, board, rejected, *, episode):
-        return self.model.decide(board, rejected)
+    def new_session(self):
+        return self.model.new_session()
 
 
 class JimboMind(ModelWorker):

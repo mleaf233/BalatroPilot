@@ -12,7 +12,7 @@ local function connect()
             local code,body=https.request(endpoint..'/v1/advisor',
                 {method='POST',headers=headers,data=frame})
             if code==401 then error('auth',0) end
-            if code==409 then error('busy',0) end
+            if code==409 and body=='busy' then error('busy',0) end
             assert(code==200 and type(body)=='string' and #body<=65536)
             return body
         end

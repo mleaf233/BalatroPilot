@@ -91,7 +91,7 @@ def test_serve_weights_take_precedence(tmp_path, monkeypatch):
     monkeypatch.setenv("JIMBOMIND_MODEL", str(tmp_path / "env.pt"))
     monkeypatch.setattr(sys, "argv", ["Pilot", "serve", "--weights", "service.pt"])
     loaded = []
-    monkeypatch.setattr(cli, "serve", lambda folder, profile: loaded.append(profile.weights))
+    monkeypatch.setattr(cli, "serve", lambda folder, profile, **kwargs: loaded.append(profile.weights))
     cli.main()
     assert loaded == [tmp_path / "service.pt"]
 

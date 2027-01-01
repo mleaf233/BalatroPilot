@@ -1,5 +1,5 @@
 @echo off
-setlocal
+setlocal DisableDelayedExpansion
 chcp 65001 >nul
 cd /d "%~dp0" || exit /b 1
 set "EXTRA="
@@ -33,10 +33,17 @@ if errorlevel 1 goto failed
 choice /c YN /n /m "是否启用国内镜像加速（阿里云和 gh-proxy.com）？[Y/N] "
 set "BP_MIRROR=cn"
 if errorlevel 2 set "BP_MIRROR=off"
-echo 正在准备 Python 和推理环境，首次下载可能需要几分钟...
+echo 正在检查 Python 和推理环境...
+call launchers\Python.cmd || exit /b 1
+if defined BP_DEV (
+    echo 使用已有的 .venv 开发环境。
+    goto models
+)
+echo 正在准备玩家环境，首次下载可能需要几分钟...
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\bootstrap.ps1"
 if errorlevel 1 goto failed
-".tools\player\Scripts\python.exe" -B -X utf8 scripts\setup_models.py %MODEL% %EXTRA%
+:models
+"%PY%" -B -X utf8 scripts\setup_models.py %MODEL% %EXTRA%
 if errorlevel 1 goto failed
 if defined EXTRA exit /b 0
 pause

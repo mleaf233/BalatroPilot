@@ -1,5 +1,6 @@
 """U33550 from balatro-ai. Import only after selecting the private Jackdaw runtime."""
 
+from copy import copy
 import json
 import math
 
@@ -63,8 +64,22 @@ class U33550:
             self.agent = BalatroV4Agent(folder)
         else:
             self.agent = _Agent(weights, config)
+
+    def new_session(self):
+        # Upstream updates prev_ctx in place. Only the eval network and config are shared.
+        agent = copy(self.agent)
+        agent.prev_ctx = torch.zeros_like(self.agent.prev_ctx)
+        return Session(self.dims, agent)
+
+
+class Session:
+    def __init__(self, dims, agent):
+        self.dims, self.agent = dims, agent
         self.episode = None
         self.reset()
+
+    def advise_snapshot(self, board, rejected, *, episode):
+        return advise(board, self, episode=episode, rejected=rejected)
 
     def reset(self):
         self.agent.reset_episode()

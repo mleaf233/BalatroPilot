@@ -59,7 +59,7 @@ local function status(link,b,now)
     elseif link.error=='连接码无效' then
         return c.RED,L(link.error),L('请重新复制连接码'),L('选择「更换服务器」后重新粘贴')
     elseif link.error=='AI 正在使用中' then
-        return c.GOLD,L(link.error),L('请先断开另一台设备'),L('空闲后将自动连接')
+        return c.GOLD,L(link.error),L('服务器连接数已满'),L('空闲后将自动连接')
     elseif link.disconnected then
         return c.GOLD,L('连接已断开'),L('正在重新连接'),L('托管暂停，恢复后可手动开启')
     elseif not remote then

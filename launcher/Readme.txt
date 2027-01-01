@@ -7,7 +7,7 @@ BalatroPilot  |  Windows x64
 如果未找到游戏，选择 Steam 游戏目录中的 Balatro.exe。缺少 Lovely 时会先询问。
 游戏中按 F10 开关托管，F6 查看回放。托管会影响存档，默认只显示建议。
 也可以直接运行 Start-JimboMind.cmd 或 Start-U33550.cmd，选择本机、局域网或公网 HTTPS。
-跨设备时在游戏「设置 → AI 连接 → 远程 AI」粘贴整行连接码，核对地址后确认。详见 Remote.md。
+运行脚本的电脑选「本机 AI」，其他设备可同时玩。在其他设备的游戏「设置 → AI 连接 → 远程 AI」粘贴整行连接码，核对地址后确认。详见 Remote.md。
 退出游戏后本机顾问会自动停止。卸载模组会保留设置、回放和 Lovely。
 如需清理下载的模型和环境，退出启动器后删除解压文件夹即可。
 
@@ -19,6 +19,6 @@ Use China mirrors tries Aliyun and gh-proxy.com, then falls back to official sou
 Follow the Microsoft VC++ x64 setup prompts if requested. Replays only skips this step.
 F6 opens replays. F10 toggles autoplay, which affects your save.
 Run Start-JimboMind.cmd or Start-U33550.cmd for local, LAN or public HTTPS mode.
-For remote AI, paste the full code under Settings → AI connection and verify the address. See Remote.md.
+On the host PC choose Local AI. To play on other devices at the same time, paste the full code under Settings → AI connection and verify the address. See Remote.md.
 Removing the mod keeps Lovely, preferences and replays. To remove AI downloads,
 close the launcher and delete the extracted folder.

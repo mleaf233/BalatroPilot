@@ -24,7 +24,31 @@ internal sealed class Player(string root, string save)
     public readonly string Save=save;
     public string Data => Path.Combine(Save,"BalatroPilot");
     public string Mod => Path.Combine(Save,"Mods","BalatroPilot");
-    public string Python => Path.Combine(Root,".tools/player/Scripts/python.exe");
+    public string PlayerPython => FileAt(".tools/player/Scripts/python.exe");
+    private string DevPython => FileAt(".venv/Scripts/python.exe");
+    private string DevProbe => FileAt("scripts/check_dev.py");
+    public bool CanCheckDev => File.Exists(DevProbe) && File.Exists(DevPython);
+
+    public async Task<string> SelectPython(CancellationToken ct)
+    {
+        if(!CanCheckDev) return PlayerPython;
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        try {
+            using var probe=Start(DevPython,["-I","-B","-X","utf8",DevProbe],_=>{});
+            using var cancel=timeout.Token.Register(()=>Stop(probe));
+            await probe.WaitForExitAsync().ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if(probe.ExitCode==0 && !timeout.IsCancellationRequested) {
+                Write("Using development environment: "+DevPython);
+                return DevPython;
+            }
+        } catch(Exception e) when(e is IOException or System.ComponentModel.Win32Exception) {
+            Write(e.Message);
+        }
+        Write("Development environment unavailable. Using "+PlayerPython);
+        return PlayerPython;
+    }
     public string Log => Path.Combine(Data,"launcher.log");
     public string Settings => Path.Combine(Data,"launcher.json");
     public bool UseMirror { get; set; }
@@ -97,7 +121,7 @@ internal sealed class Player(string root, string save)
     public bool HasModel(string key)
     {
         if(key=="replay") return true;
-        if(!File.Exists(Python)) return false;
+        if(!File.Exists(PlayerPython) && !CanCheckDev) return false;
         var home=FileAt("runtime/installed/"+key);
         var marker=Path.Combine(home,".ready");
         if(!File.Exists(marker)) return false;

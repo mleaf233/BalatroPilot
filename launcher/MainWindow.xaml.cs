@@ -215,7 +215,9 @@ public partial class MainWindow : Window
         session=new CancellationTokenSource();
         var ct=session.Token;
         SetBusy(true);
-        StartProgress((needVc?1:0)+(missing?1:0)+(install?2:1)+(Key!="replay" && !repair?1:0));
+        bool checkDev=Key!="replay" && player.CanCheckDev;
+        string python=player.PlayerPython;
+        StartProgress((needVc?1:0)+(missing?1:0)+(checkDev?1:0)+(install?2:1)+(Key!="replay" && !repair?1:0));
         string result=T("操作完成。","Done.");
         string failure=T("请检查游戏目录和文件权限。","Check the game folder and file permissions.");
         try {
@@ -236,17 +238,26 @@ public partial class MainWindow : Window
                 NextStep(T("正在同步回放模组…","Installing replay mod…"));
                 player.InstallMod();
             } else {
-                if(install){
+                failure=T("环境准备失败，请检查网络和磁盘空间后点击修复。","Check network and disk space, then click Repair.");
+                if(checkDev) {
+                    NextStep(T("正在检查已有开发环境…","Checking the existing development environment…"));
+                    python=await player.SelectPython(ct);
+                    install |= !File.Exists(python);
+                }
+                bool bootstrap=install && python==player.PlayerPython;
+                steps=step+1+(bootstrap?1:0)+(repair?0:1);
+                if(bootstrap){
                     NextStep(T("准备运行环境，首次下载可能需要几分钟…","Preparing the environment. The first download may take a few minutes…"));
-                    failure=T("环境准备失败，请检查网络和磁盘空间后点击修复。","Check network and disk space, then click Repair.");
                     await player.Execute("powershell.exe",["-NoProfile","-ExecutionPolicy","Bypass","-File",player.FileAt("scripts/bootstrap.ps1")],Report,ct);
+                }
+                if(install){
                     NextStep(T("正在下载并验证模型…","Downloading and verifying the model…"));
                     failure=T("模型安装失败，请查看日志，检查网络或冲突的模型文件。","Model setup failed. Check Logs for download errors or conflicting files.");
-                    await player.Execute(player.Python,["-B","-X","utf8","scripts/setup_models.py",Key=="u33550"?"2":"1",..(repair?new[]{"--repair"}:Array.Empty<string>())],
+                    await player.Execute(python,["-B","-X","utf8","scripts/setup_models.py",Key=="u33550"?"2":"1",..(repair?new[]{"--repair"}:Array.Empty<string>())],
                         Report,ct);
                 } else {
                     NextStep(T("同步游戏模组…","Syncing mod…"));
-                    await player.Execute(player.Python,["-B","-m","balatropilot","install"],_=>{},ct);
+                    await player.Execute(python,["-B","-m","balatropilot","install"],_=>{},ct);
                 }
             }
             ct.ThrowIfCancellationRequested();
@@ -255,7 +266,7 @@ public partial class MainWindow : Window
                 NextStep(T("正在加载模型…","Loading the model…"));
                 failure=T("顾问未能就绪，请查看日志或修复安装。","Advisor did not start. Check Logs or click Repair.");
                 var ready=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                advisor=player.Start(player.Python,["-B","-u","-m","balatropilot","serve","--model",Key],
+                advisor=player.Start(python,["-B","-u","-m","balatropilot","serve","--model",Key],
                     line=>{if(line=="BP_READY") ready.TrySetResult();});
                 var exit=advisor.WaitForExitAsync();
                 var first=await Task.WhenAny(ready.Task,exit).WaitAsync(TimeSpan.FromSeconds(90),ct);
@@ -316,7 +327,8 @@ public partial class MainWindow : Window
     }
     void Verify()
     {
-        if(!File.Exists(player.FileAt("scripts/setup_models.py")) ||
+        if(!File.Exists(player.FileAt("launchers/Python.cmd")) ||
+            !File.Exists(player.FileAt("scripts/setup_models.py")) ||
             !File.Exists(player.FileAt("scripts/vcredist.ps1")) ||
             !player.GithubMirror.StartsWith("https://") ||
             !File.Exists(player.FileAt("src/balatropilot/service.py")) ||

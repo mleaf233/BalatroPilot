@@ -1,4 +1,4 @@
-"""Run a single model in a disposable child process, outside the mailbox loop."""
+"""One disposable process owns the weights and all session-local model contexts."""
 
 import logging
 import multiprocessing
@@ -14,10 +14,17 @@ def _run(pipe, profile, load):
             pipe.send((False, traceback.format_exc()))
             return
         pipe.send((True, "ready"))
+        sessions = {}
         while True:
-            board, rejected, episode = pipe.recv()
+            session, payload = pipe.recv()
+            if payload is None:
+                sessions.pop(session, None)
+                continue
+            board, rejected, episode = payload
             try:
-                result = model.advise_snapshot(board, rejected, episode=episode)
+                if session not in sessions:
+                    sessions[session] = model.new_session()
+                result = sessions[session].advise_snapshot(board, rejected, episode=episode)
             except ValueError as exc:
                 pipe.send((False, str(exc)))
             except Exception:
@@ -74,11 +81,23 @@ class ModelWorker:
                 handler.close()
             self.log = None
 
-    def advise_snapshot(self, board, rejected=(), *, episode=None):
+    def discard_snapshot(self, session=None):
+        # Same pipe as decisions. FIFO guarantees cleanup precedes the next inference.
+        if self.process is not None:
+            try:
+                self.pipe.send((session, None))
+            except (OSError, EOFError):
+                self.stop_worker()
+                raise
+
+    def advise_snapshot(self, board, rejected=(), *, episode=None, session=None):
         if self.process is None:
-            self.start()
+            try:
+                self.start()
+            except Exception as exc:
+                raise RuntimeError(f"{self.profile.name} 模型重启失败") from exc
         try:
-            self.pipe.send((board, rejected, episode))
+            self.pipe.send((session, (board, rejected, episode)))
             if not self.pipe.poll(self.profile.inference_timeout):
                 raise TimeoutError(f"{self.profile.name} 推理超过 {self.profile.inference_timeout} 秒")
             ok, result = self.pipe.recv()

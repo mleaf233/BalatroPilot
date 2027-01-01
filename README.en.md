@@ -25,7 +25,7 @@ AI setup requires internet access. Follow the prompts to install Lovely and the 
 
 **Prefer scripts?** Run `Start-JimboMind.cmd` or `Start-U33550.cmd` and choose local, LAN or public HTTPS. A PC hosting AI for another device needs no game installation.
 
-Phones start offline. On the same Wi-Fi, choose LAN on the PC. On the phone, open **Settings → AI connection → Connect to remote AI**, paste the entire code and verify the address. [LAN and public setup](docs/remote.md#english)
+Play on both devices at once. Choose LAN in the script and **Local AI** in the host PC’s game. On the phone, open **Settings → AI connection → Connect to remote AI**, paste the entire code and verify the address. [LAN and public setup](docs/remote.md#english)
 
 ## In-game controls
 
@@ -38,7 +38,7 @@ The advisor suggests moves by default. **Autoplay affects your save. Starting a 
 | F8 | Collapse or expand the panel |
 | F9 | Play one step or retry |
 | F10 | Start or pause autoplay |
-| F11 | Change speed |
+| F11 | Change speed. Fast previews each move for about half a second |
 
 Winning runs are saved automatically, except for challenges and replays. The mod follows the game's language and supports English and Simplified Chinese.
 

@@ -94,6 +94,9 @@ class _SlowEngine:
     def __init__(self, profile):
         pass
 
+    def new_session(self):
+        return self
+
     def advise_snapshot(self, board, rejected, *, episode):
         if board.get("hang"):
             time.sleep(20)
@@ -115,17 +118,36 @@ def test_timeout_discards_pipe_and_restarts():
         worker.close()
 
 
-def test_u33550_discard_starts_fresh_episode(monkeypatch):
-    from balatropilot.adapters.balatronet import BalatroNet
+class _CountingEngine:
+    def __init__(self, profile):
+        self.created = 0
+
+    def new_session(self):
+        self.created += 1
+        return _Counter(self.created)
+
+
+class _Counter:
+    def __init__(self, number):
+        self.number, self.steps = number, 0
+
+    def advise_snapshot(self, board, rejected, *, episode):
+        self.steps += 1
+        return self.number, self.steps
+
+
+def test_discard_only_resets_its_own_session():
     from balatropilot.adapters.worker import ModelWorker
 
-    monkeypatch.setattr(ModelWorker, "advise_snapshot", lambda *args, episode: episode)
-    adapter = BalatroNet.__new__(BalatroNet)
-    adapter.generation = 0
-    first = adapter.advise_snapshot({}, episode="one")
-    assert adapter.advise_snapshot({}, episode="one") == first
-    adapter.discard_snapshot()
-    assert adapter.advise_snapshot({}, episode="one") != first
+    worker = ModelWorker(get_profile("u33550"), _CountingEngine)
+    try:
+        assert worker.advise_snapshot({}, session=b"a") == (1, 1)
+        assert worker.advise_snapshot({}, session=b"b") == (2, 1)
+        worker.discard_snapshot(b"a")
+        assert worker.advise_snapshot({}, session=b"b") == (2, 2)
+        assert worker.advise_snapshot({}, session=b"a") == (3, 1)
+    finally:
+        worker.close()
 
 
 def test_max_poll_only_while_active(tmp_path, monkeypatch):

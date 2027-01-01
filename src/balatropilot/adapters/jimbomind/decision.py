@@ -218,10 +218,18 @@ class Advisor:
         kept = load(path, torch.device("cpu"))
         self.net = Net(Shape(**kept["shape"])).eval()
         self.net.load_state_dict(kept["net_average"])
-        self.table = Table(1, kept["estimate"].numpy(), 0, ["b_blue"])
+        self.estimate = kept["estimate"].numpy()
+
+    def new_session(self):
+        return Session(self.net, Table(1, self.estimate, 0, ["b_blue"]))
+
+
+class Session:
+    def __init__(self, net, table):
+        self.net, self.table = net, table
 
     @torch.inference_mode()
-    def decide(self, board, rejected=()):
+    def advise_snapshot(self, board, rejected, *, episode):
         if board["phase"] == "round_eval":
             return "CashOut|0|-|-|-"
         state = convert(board)

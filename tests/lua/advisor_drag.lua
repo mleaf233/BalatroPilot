@@ -5,7 +5,22 @@ local seen={}
 local sawModel=false
 local auto,focused,b=false,true
 local function noop() end
+local current,drawn=nil,{}
+local function style(height,ascii)
+    local face={
+        getWidth=function(_,s) return utf8.len(s)*height/2 end,
+        getHeight=function() return height end,
+        hasGlyphs=function(_,s)
+            if not ascii then return true end
+            if type(s)=='number' then return s<128 end
+            return not s:find('[^ -~]')
+        end,
+    }
+    return {FONT=face,squish=1,TEXT_HEIGHT_SCALE=.8,TEXT_OFFSET={x=0,y=-height/10}}
+end
+local pixel,chinese=style(200,true),style(140)
 G={C={},STAGES={RUN=1},STAGE=1,STATES={GAME_OVER=9},STATE=2,
+    LANG={font=chinese},FONTS={pixel,chinese},
     SETTINGS={GAMESPEED=1,language="zh_CN"},GAME={round_resets={ante=1},dollars=4}}
 love={
     update=noop,draw=noop,keypressed=noop,
@@ -24,10 +39,11 @@ love={
         end},
     graphics={
         origin=noop,push=noop,pop=noop,setShader=noop,setColor=noop,rectangle=noop,polygon=noop,
-        setFont=noop,scale=noop,getDimensions=function() return w,h end,
+        setFont=function(face) current=face end,getFont=function() return chinese.FONT end,
+        scale=noop,getDimensions=function() return w,h end,
         translate=function(a,b) x,y=a,b end,
-        newFont=function() return {getWidth=function(_,s) return #s*10 end,getHeight=function() return 32 end} end,
-        print=function(s)
+        print=function(s,left,top,_,sx,sy)
+            drawn[s]={face=current,x=left,y=top,sx=sx,sy=sy,w=current:getWidth(s)*sx}
             seen[s]=true
             if s=='U33550' then sawModel=true end
             if s=='顾问' or s=='离线' or s=='持续托管' or s=='托管中' then auto=s~='顾问' and s~='离线' end
@@ -53,6 +69,7 @@ love.keypressed('f10')
 love.draw()
 assert(auto and x==1298 and y==288)
 assert(sawModel and b.mode=='U33550')
+assert(drawn.U33550.face==chinese.FONT and drawn.F9.face==chinese.FONT)
 assert(not seen['胜率'] and not seen['过盲率'])
 b.forecast,b.blindRate=420,990
 local function check(mode,win,blind)
@@ -70,6 +87,7 @@ check('U33550',true,true)
 check('U33550',false,false)
 -- Translate button labels independently of their keyboard hints.
 G.SETTINGS.language='en-us'
+G.LANG.font=pixel
 b.mode,b.config.showWin,b.config.showBlind='JimboMind-v2',true,true
 b.last={title='出牌  /  同花',detail='预估 +250   可过关'}
 b.move={kind='PlayHand',ids={},title='出牌  /  同花',detail='预估 +250   可过关'}
@@ -78,6 +96,31 @@ love.draw()
 assert(seen.Step and seen.F9 and seen.F11 and seen.Settings and seen.Normal)
 assert(seen.Win and seen.Blind and seen['Play / Flush'])
 assert(not seen['单步 F9'] and not seen['单步'])
+for _,s in ipairs({'JimboMind v2','F10','Pause','Play / Flush','Estimated +250   clears',
+    'Win','42.0%','Settings','Step','F9','Normal','F11'}) do
+    assert(drawn[s].face==pixel.FONT,s)
+end
+-- Missing glyphs borrow a font only for that run. The whole label still fits and centers.
+b.move.detail='Long English card name 扑克 $35'
+love.draw()
+local left,middle,right=drawn['Long English card name '],drawn['扑克'],drawn[' $35']
+assert(left.face==pixel.FONT and middle.face==chinese.FONT and right.face==pixel.FONT)
+assert(math.abs(left.x+left.w-middle.x)<.001 and math.abs(middle.x+middle.w-right.x)<.001)
+assert(math.abs(left.x-18)<.001 and math.abs(right.x+right.w-266)<.001)
+-- Same text and draw order, different game font, then a replacement face in place.
+local custom=style(100)
+custom.squish=.75
+custom.TEXT_OFFSET={x=4,y=-10}
+G.LANG.font=custom
+love.draw()
+local step=drawn.Step
+assert(step.face==custom.FONT and math.abs(step.sy-17/80)<.001 and step.sx==step.sy*.75)
+assert(math.abs(step.x+step.w/2-(141+4*step.sy))<.001)
+assert(math.abs(step.y-(241+22-7-17/2-10*step.sy))<.001)
+custom.FONT=chinese.FONT
+love.draw()
+assert(drawn.Step.face==chinese.FONT)
+G.LANG.font=pixel
 b.move,b.config.showWin,b.config.showBlind,b.error=nil,false,false,true
 seen={}
 love.draw()
@@ -109,6 +152,7 @@ assert(seen['Reroll  $5'])
 showAction('NextRound')
 assert(seen['Enter the next round with $24'])
 G.SETTINGS.language='zh_CN'
+G.LANG.font=chinese
 G.GAME.current_round.dollars=12
 showAction('CashOut')
 assert(seen['兑现奖励'] and seen['本轮收入   +$12'])
@@ -118,6 +162,7 @@ G.SETTINGS.language='zh_CN'
 seen={}
 love.draw()
 assert(seen['单步'] and seen.F9 and seen['标准'])
+assert(drawn['单步'].face==chinese.FONT and drawn.F9.face==chinese.FONT)
 local function drag(tx,ty)
     love.mousepressed(x+10,y+8,1)
     love.mousemoved(tx+10,ty+8)

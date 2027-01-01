@@ -200,14 +200,15 @@ M.flush(true)
 assert(not M.unsaved and #R.list()==count+1 and #G.GAME.bp_manual==0)
 fresh(nil,'SAVEFAIL')
 assert(R.load(G.GAME).model=='U33550')
--- Fast keeps the original Max timing. Turbo still rechecks on a separate tick.
-for index,timing in ipairs({{.05,.15},{.025,.05}}) do
+-- Fast lets the player see the action. Turbo just rechecks on a separate tick.
+assert(b.speed==2 and b.delay==1.8)
+for index,timing in ipairs({{.05,.15,.55},{.025,.05,0}}) do
     fresh('U33550','SPEED'..index)
     love.keypressed('f11')
     love.keypressed('f10')
     local poll,settle=timing[1],timing[2]
     local previous=plays
-    assert(b.speed==index+2 and b.delay==0)
+    assert(b.speed==index+2 and b.delay==timing[3])
     G.hand.cards[2].key='m_steel'
     tick(.13)
     assert(not b.token)
@@ -220,6 +221,10 @@ for index,timing in ipairs({{.05,.15},{.025,.05}}) do
     assert(not b.move)
     tick(.002)
     assert(b.move and plays==previous)
+    if index==1 then
+        tick(.51)
+        assert(b.move and plays==previous)
+    end
     tick(poll+.001)
     assert(plays==previous+1 and b.sent)
 end

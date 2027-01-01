@@ -21,8 +21,10 @@ def console(monkeypatch, tmp_path):
         IPv4Interface("10.1.0.9/16"): "Ethernet",
     })
 
-    def serve(folder, profile, *, endpoint=None, on_ready=None):
-        calls.append((profile.mode, endpoint))
+    def serve(folder, profile, *, endpoints, max_clients, on_ready):
+        assert endpoints[0] == hosting.Endpoint()
+        assert max_clients == (8 if "--max-clients" in sys.argv else 4)
+        calls.append((profile.mode, endpoints[1] if len(endpoints) > 1 else None))
         if on_ready:
             on_ready()
 
@@ -66,12 +68,23 @@ def test_lan_selection_reuses_key_without_logging(console, capsys, tmp_path):
     ("local", "--bind", "0.0.0.0"), ("local", "--address", "example.com"),
     ("lan", "--bind", "0.0.0.0"), ("lan", "--bind", "192.168.1.2"),
     ("lan", "--cert", "server.pem"), ("lan", "--bind", "10.1.0.9", "--port", "0"),
+    ("local", "--max-clients", "0"), ("lan", "--max-clients", "1"),
+    ("lan", "--lan-bind", "10.1.0.9"), ("lan", "--max-clients", "65"),
     ("lan",), ("public",), ("public", "--address", "http://example.com"),
     ("public", "--address", "example.com", "--cert", "cert.pem"),
 ])
 def test_no_implicit_network_or_fallback(console, options):
     with pytest.raises(ValueError):
         console("u33550", *options, tty=False)
+
+
+def test_lan_only_updates_managed_install(console, tmp_path):
+    mod = tmp_path / "Mods" / hosting.MOD
+    mod.mkdir(parents=True)
+    options = ("u33550", "lan", "--bind", "10.1.0.9", "--max-clients", "8")
+    assert len(console(*options)) == 1
+    (mod / hosting.MARK).touch()
+    assert console(*options)[0] == "install"
 
 
 def test_script_provisions_only_selected_model(monkeypatch):

@@ -1,5 +1,7 @@
-"""One advisor session over loopback TCP, paired LAN or authenticated HTTPS."""
+"""Serve independent sessions over loopback TCP, paired LAN and authenticated HTTPS."""
 
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 import errno
 import ipaddress
 import re
@@ -22,6 +24,7 @@ except ImportError:
 
 FRAME_LIMIT = LIMIT + 128
 LEASE = 15
+DECISION_TIMEOUT = 44  # Includes queueing. The game stops waiting at 45 seconds.
 
 
 def read_access(path):
@@ -38,6 +41,10 @@ class Endpoint:
     tls: ssl.SSLContext | None = None
     access: bytes = field(default=b"", repr=False)
     subnet: ipaddress.IPv4Network | None = None
+
+    @property
+    def kind(self):
+        return "https" if self.tls else "lan" if self.subnet else "local"
 
     @classmethod
     def local_network(cls, interface, port, access_file):
@@ -63,65 +70,160 @@ class Endpoint:
         return cls(str(ipaddress.IPv4Address(host)), port or 8443, tls, access)
 
 
-class Advisor:
-    """A lease survives HTTP connection changes. Never queue competing inferences."""
+@dataclass
+class Session:
+    kind: str
+    peer: str
+    expires: float
+    previous: bytes | None = None
+    reply: bytes | None = None
+    pending: bytes | None = None
+    future: Future | None = None
+    duration: float | None = None
 
-    def __init__(self, policy, mode, folder):
+
+class Advisor:
+    """One FIFO for the model pipe. Each session can occupy at most one position."""
+
+    def __init__(self, policy, mode, folder, *, max_clients=4, reserve_local=False):
+        if not 1 <= max_clients <= 64 or (reserve_local and max_clients < 2):
+            raise ValueError("连接上限为 1–64，同时开启本机和远程服务时至少需要 2 个名额")
         self.policy, self.mode, self.folder = policy, mode, folder
+        self.limit = max_clients
+        self.remote_limit = max_clients - int(reserve_local)
+        self.sessions = {}
         self.lock = threading.Lock()
-        self.session = self.previous = self.reply = None
-        self.expires = 0
+        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="inference")
         self.closed = False
 
-    def exchange(self, frame):
-        if not self.lock.acquire(blocking=False):
-            return 409, b"busy"
+    def close(self):
+        with self.lock:
+            self.closed = True
+            for key in list(self.sessions):
+                self._drop(key)
+        self.pool.shutdown(wait=True)
+
+    def _drop(self, key):
+        state = self.sessions.pop(key)
+        if (state.previous or state.pending) and hasattr(self.policy, "discard_snapshot"):
+            self.pool.submit(self._release, key)
+
+    def _release(self, key):
         try:
+            self.policy.discard_snapshot(key)
+        except (OSError, EOFError):
+            self._lost_worker()
+
+    def _lost_worker(self):
+        # Queued decisions check membership before using the (restarted) worker.
+        with self.lock:
+            self.sessions.clear()
+        print("推理进程中断，重新连接后将加载模型。", flush=True)
+
+    def _expire(self, now):
+        for key, state in list(self.sessions.items()):
+            if state.expires <= now:
+                self._drop(key)
+
+    def expire(self):
+        with self.lock:
+            self._expire(time.monotonic())
+
+    def status(self):
+        with self.lock:
+            rows = []
+            for state in self.sessions.values():
+                label = "本机" if state.kind == "local" else state.peer
+                timing = "等待牌局" if state.duration is None else f"{state.duration * 1000:.1f} ms"
+                rows.append(f"{label}  {'分析中' if state.pending else timing}")
+            return (f"已连接 {len(rows)}/{self.limit}", *rows)
+
+    def exchange(self, frame, kind="local", peer=""):
+        with self.lock:
             if self.closed:
                 return 503, b"closed"
-            if time.monotonic() >= self.expires:
-                self.session = None
+            now = time.monotonic()
             if frame == b"BP1":
-                if self.session:
+                self._expire(now)
+                states = self.sessions.values()
+                if len(states) >= self.limit or (kind != "local" and
+                        sum(s.kind != "local" for s in states) >= self.remote_limit):
                     return 409, b"busy"
-                self.session = secrets.token_hex(16).encode()
-                self.expires = time.monotonic() + LEASE
-                return 200, b"BP1|" + self.mode.encode() + b"|" + self.session
+                key = secrets.token_hex(16).encode()
+                self.sessions[key] = Session(kind, peer, now + LEASE)
+                return 200, b"BP1|" + self.mode.encode() + b"|" + key
 
-            session, _, payload = frame.partition(b" ")
-            if session != self.session:
+            key, _, payload = frame.partition(b" ")
+            state = self.sessions.get(key)
+            if not state or state.kind != kind:
+                return 409, b"expired"
+            if state.expires <= now:
+                self._drop(key)
                 return 409, b"expired"
             if payload == b"bye":
-                self.session = None
+                self._drop(key)
                 return 200, b"bye"
             if payload == b"ping":
-                self.expires = time.monotonic() + LEASE
+                if not state.pending:
+                    state.expires = now + LEASE
                 return 200, b"pong"
-            ack, _, body = payload.partition(b" ")
-            if len(body) > LIMIT:
-                return 413, b"too large"
-            request = decode(body)
-            if not request or not isinstance(request.get("board"), dict):
-                return 400, b"invalid"
-            rejected = request.get("rejected", [])
-            if not isinstance(rejected, list) or not all(isinstance(r, str) for r in rejected):
-                return 400, b"invalid"
-            token = request["token"].encode()
-            if self.previous == (session, token):
-                return 200, self.reply
-            # A missing acknowledgement means the game discarded a stale position.
-            if self.previous and self.previous != (session, ack):
-                if hasattr(self.policy, "discard_snapshot"):
-                    self.policy.discard_snapshot()
-            answer, duration = decide(self.policy, request, self.folder)
-            self.reply = token + b"|" + answer.encode()
-            self.previous = session, token
-            self.expires = time.monotonic() + LEASE
-            if self.folder is not None and hasattr(self.policy, "record"):
-                self.policy.record(self.folder, request, answer, duration)
-            return 200, self.reply
-        finally:
-            self.lock.release()
+
+        # Never hold the session table lock across JSON decoding, IPC or inference.
+        ack, _, body = payload.partition(b" ")
+        if len(body) > LIMIT:
+            return 413, b"too large"
+        request = decode(body)
+        if not request or not isinstance(request.get("board"), dict):
+            return 400, b"invalid"
+        rejected = request.get("rejected", [])
+        if not isinstance(rejected, list) or not all(isinstance(r, str) for r in rejected):
+            return 400, b"invalid"
+        token = request["token"].encode()
+        with self.lock:
+            if self.sessions.get(key) is not state:
+                return 409, b"expired"
+            if state.pending:
+                if token != state.pending:
+                    return 409, b"pending"
+            elif token == state.previous:
+                state.expires = time.monotonic() + LEASE
+                return 200, state.reply
+            else:
+                state.pending = token
+                state.expires = time.monotonic() + DECISION_TIMEOUT
+                state.future = self.pool.submit(self._infer, key, state, ack, request)
+            future = state.future
+            deadline = state.expires
+        try:
+            return future.result(timeout=max(0, deadline - time.monotonic()))
+        except TimeoutError:
+            with self.lock:
+                if self.sessions.get(key) is state and state.future is future:
+                    self._drop(key)
+            return 503, b"timeout"
+
+    def _infer(self, key, state, ack, request):
+        with self.lock:
+            if self.sessions.get(key) is not state:
+                return 409, b"expired"
+        folder = self.folder if state.kind == "local" else None
+        try:
+            if state.previous and state.previous != ack and hasattr(self.policy, "discard_snapshot"):
+                self.policy.discard_snapshot(key)
+            answer, duration = decide(self.policy, request, folder, session=key)
+        except (OSError, EOFError, RuntimeError):
+            self._lost_worker()
+            return 503, b"worker lost"
+        if folder is not None and hasattr(self.policy, "record"):
+            self.policy.record(folder, request, answer, duration)
+        with self.lock:
+            if self.sessions.get(key) is not state:
+                return 409, b"expired"
+            state.reply = state.pending + b"|" + answer.encode()
+            state.previous, state.pending, state.future = state.pending, None, None
+            state.duration = duration
+            state.expires = time.monotonic() + LEASE
+            return 200, state.reply
 
 
 class Lines:
@@ -140,6 +242,8 @@ class Lines:
 
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
+        ip = self.client_address[0].split(".")
+        self.peer = f"{ip[0]}.{ip[1]}.*.{ip[3]}"
         sock = self.request
         try:
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -160,8 +264,11 @@ class Handler(socketserver.BaseRequestHandler):
             # Peer closed, timed out or failed TLS negotiation.
             return
 
+    def exchange(self, frame):
+        return self.server.advisor.exchange(frame, self.server.endpoint.kind, self.peer)
+
     def tcp(self, frames):
-        exchange = self.server.advisor.exchange
+        exchange = self.exchange
         if frames.read(3) != b"BP1":
             return
         status, greeting = exchange(b"BP1")
@@ -219,7 +326,7 @@ class Handler(socketserver.BaseRequestHandler):
                     continue
                 status, reply = 413, b"too large"
             elif isinstance(event, h11.EndOfMessage):
-                status, reply = self.server.advisor.exchange(bytes(body))
+                status, reply = self.exchange(bytes(body))
             else:
                 return
 
@@ -248,10 +355,11 @@ class Handler(socketserver.BaseRequestHandler):
 
 class Server(socketserver.ThreadingTCPServer):
     daemon_threads = True
+    monitor = None
 
-    def __init__(self, endpoint, advisor):
-        self.endpoint, self.advisor = endpoint, advisor
-        self.slots = threading.BoundedSemaphore(16)
+    def __init__(self, endpoint, advisor, owner):
+        self.endpoint, self.advisor, self.owner = endpoint, advisor, owner
+        self.slots = threading.BoundedSemaphore(max(16, advisor.limit + 4))
         super().__init__((endpoint.host, endpoint.port), Handler)
 
     def verify_request(self, request, client_address):
@@ -267,30 +375,54 @@ class Server(socketserver.ThreadingTCPServer):
         finally:
             self.slots.release()
 
+    def service_actions(self):
+        if self.owner:
+            self.advisor.expire()
+            if self.monitor:
+                self.monitor()
+
     def server_close(self):
         super().server_close()
-        # Wait for a running model call before the parent closes its worker.
-        with self.advisor.lock:
-            self.advisor.closed = True
+        if self.owner:
+            self.advisor.close()
 
 
-def listen(endpoint, policy, mode, folder=None):
+def _bind(endpoint, advisor, owner):
     if endpoint.subnet:
         if (endpoint.tls or not lan.private(endpoint.host)
                 or ipaddress.IPv4Address(endpoint.host) not in endpoint.subnet
                 or not re.fullmatch(rb"[\w-]{43}", endpoint.access)):
             raise ValueError("局域网需要本机内网地址和访问密钥")
-        folder = None
     elif endpoint.tls:
         if not endpoint.access:
             raise ValueError("HTTPS 需要访问密钥")
-        folder = None
     elif endpoint.host != "127.0.0.1" or endpoint.access:
         raise ValueError("明文 TCP 仅限本机")
     try:
-        return Server(endpoint, Advisor(policy, mode, folder))
+        return Server(endpoint, advisor, owner)
     except OSError as exc:
         if exc.errno != errno.EADDRINUSE and getattr(exc, "winerror", None) != 10048:
             raise
         hint = "请先关闭原来的顾问。" if not endpoint.access else "请关闭原服务或用 --port 换一个端口。"
         raise RuntimeError(f"{endpoint.host}:{endpoint.port} 已被占用。{hint}") from None
+
+
+def listen(endpoint, policy, mode, folder=None, *, max_clients=4):
+    advisor = Advisor(policy, mode, None if endpoint.access else folder, max_clients=max_clients)
+    return _bind(endpoint, advisor, True)
+
+
+@contextmanager
+def listeners(endpoints, policy, mode, folder, max_clients):
+    """Bind every endpoint before serving any. The first listener closes the shared pool last."""
+    kinds = {e.kind for e in endpoints}
+    shared = "local" in kinds and len(kinds) > 1
+    advisor = Advisor(policy, mode, folder, max_clients=max_clients, reserve_local=shared)
+    with ExitStack() as stack:
+        servers = [stack.enter_context(_bind(e, advisor, i == 0)) for i, e in enumerate(endpoints)]
+        for server in servers[1:]:
+            thread = threading.Thread(target=server.serve_forever, args=(.2,), daemon=True)
+            thread.start()
+            stack.callback(thread.join)
+            stack.callback(server.shutdown)
+        yield servers
