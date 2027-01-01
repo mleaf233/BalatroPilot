@@ -31,16 +31,26 @@ jobs:
       - name: Apply the release version to this checkout
         if: github.event_name == 'push' && github.ref_type == 'tag'
         run: python scripts/release.py stamp "$env:GITHUB_REF_NAME"
-      - name: Install test dependencies
+      - name: Build Lua 5.4.9 with the standard UTF-8 library
+        working-directory: ${{ runner.temp }}
         run: |
-          choco install lua --yes --no-progress
+          curl.exe --fail --retry 3 --output lua.tar.gz https://www.lua.org/ftp/lua-5.4.9.tar.gz
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $lua = Get-Command lua.exe -CommandType Application -ErrorAction Stop
-          Split-Path -Parent $lua.Source | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          python -m pip install "pytest>=9.1" "h11>=0.16,<1" "cryptography>=46" "ifaddr>=0.2,<1"
+          if ((Get-FileHash lua.tar.gz -Algorithm SHA256).Hash -ne '2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6') {
+            throw 'Lua source checksum mismatch'
+          }
+          tar -xzf lua.tar.gz
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Location lua-5.4.9/src
+          $sources = Get-ChildItem -Name *.c -Exclude luac.c
+          gcc @sources -o lua.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $PWD.Path | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Install Python test dependencies
+        run: python -m pip install "pytest>=9.1" "h11>=0.16,<1" "cryptography>=46" "ifaddr>=0.2,<1"
       - name: Run Python and Lua tests
         run: |
-          python -c "import shutil, subprocess; assert shutil.which('lua'); subprocess.run(['lua', '-v'], check=True)"
+          lua -v -e "assert(_VERSION == 'Lua 5.4' and utf8.codes and utf8.len)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m pytest -q -rs
       - name: Publish and smoke-test the Windows launcher
