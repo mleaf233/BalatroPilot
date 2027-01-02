@@ -42,14 +42,19 @@ end
 function J.layout(raw)
     local hand,jokers = raw:match('^([%d,%-]+)/([%d,%-]+)$')
     local function zone(area, order)
-        local cards, seen = {}, {}
+        local cards, seen, positions = {}, {}, {}
+        local changed = false
         for id in order:gmatch('%d+') do
-            local c = area.cards[tonumber(id)]
+            local from = tonumber(id)
+            local c = area.cards[from]
             assert(c and not seen[c], 'invalid JimboMind position')
             cards[#cards+1], seen[c] = c, true
+            positions[#cards] = from
+            if from~=#cards then changed=true end
         end
         assert(#cards==#area.cards, 'stale JimboMind layout')
-        return {area=area,cards=cards}
+        -- The preview labels each destination with its original one-based position.
+        return {area=area,cards=cards,order=changed and positions or nil}
     end
     return {hand=zone(G.hand,hand),jokers=zone(G.jokers,jokers)}
 end

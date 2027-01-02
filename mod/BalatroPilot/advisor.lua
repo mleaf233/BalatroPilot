@@ -49,6 +49,10 @@ do
             end
             config.hudScale,pendingScale=savedScale,nil
         end
+        local highlightFile=dir..'highlightHand.txt'
+        config.highlightHand=fs.read(highlightFile)~='0'
+        local orderSuggestionsFile=dir..'orderSuggestions.txt'
+        config.orderSuggestions=fs.read(orderSuggestionsFile)~='0'
         config.showWin=fs.read(dir..'showWin.txt')=='1'
         config.showBlind=fs.read(dir..'showBlind.txt')=='1'
         b.config=config
@@ -613,10 +617,10 @@ do
                     {n=ui.T,config={text=L(label),scale=size,colour=colour or c.UI.TEXT_LIGHT,shadow=true}}
                 }}
             end
-            local function toggle(key,label,path)
+            local function toggle(key,label,path,column)
                 return create_toggle{
                     label=L(label),ref_table=config,ref_value=key,
-                    w=3.08,scale=.86,label_scale=.35,active_colour=c.GREEN,
+                    col=column,w=column and 2.1 or 3.08,scale=.86,label_scale=.35,active_colour=c.GREEN,
                     callback=function(enabled)
                         if not fs.createDirectory('BalatroPilot') or not fs.write(path,enabled and '1' or '0') then
                             config[key]=not enabled
@@ -680,17 +684,18 @@ do
                     })
                 })
             }
-            local replay={}
-            if recorder then
-                replay[1]={n=ui.C,config={align='cm',minw=4.92},nodes={
-                    toggle('saveWins','保存胜局',winsFile)
-                }}
-            end
-            replay[#replay+1]=UIBox_button{
-                label={L('回放库')},button='bp_manage_replays',colour=c.BLUE,col=true,
-                minw=4.68,minh=.72,scale=.36,shadow=true,focus_args={nav='wide'}
+            local controls={
+                toggle('highlightHand','高亮手牌',highlightFile,true),
+                toggle('orderSuggestions','牌序建议',orderSuggestionsFile,true)
             }
-            rows[#rows+1]=strip(replay)
+            if recorder then
+                controls[#controls+1]=toggle('saveWins','保存胜局',winsFile,true)
+            end
+            controls[#controls+1]=UIBox_button{
+                label={L('回放库')},button='bp_manage_replays',colour=c.BLUE,col=true,
+                minw=recorder and 3 or 4.68,minh=.72,scale=.36,shadow=true,focus_args={nav='wide'}
+            }
+            rows[#rows+1]=strip(controls)
             if active() then rows[#rows+1]=history.rows(b) end
             return rows
         end

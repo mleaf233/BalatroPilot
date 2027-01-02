@@ -44,6 +44,10 @@ Winning runs are saved automatically, except for challenges and replays. The mod
 
 Drag **Panel size** in advisor **Settings** to scale the panel from 50% to 150%. **Reset** restores 75% on mobile or 100% on desktop.
 
+When JimboMind v2 suggests a reorder, **Hand order** or **Joker order** appears before you step. Hand cards show their rank and suit. Jokers show their current positions from the left. Colored boxes mark the targets. F9 applies the order before executing the move.
+
+**Highlight hand** is on by default. Turn it off in **Settings** to hide hand outlines and arrows during advice, autoplay and replays. **Order suggestions** separately controls JimboMind's hand and joker order preview and is on by default. Other target markers and card selection stay unchanged. The mod saves your preferences.
+
 Win chance and blind clear odds are off by default. Enable them in **Settings**. JimboMind v2 supports both. U33550 supports win chance only.
 
 ![BalatroPilot in-game panel](docs/hud-preview.png)

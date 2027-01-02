@@ -187,6 +187,14 @@ local mouse=panels[1].nodes[3].config
 assert(mouse.label=='Click to take over' and mouse.ref_value=='jmMouse')
 mouse.callback(false)
 assert(files['BalatroPilot/jm_mouse.txt']=='0')
+local highlight=G.OVERLAY_MENU.nodes[4].nodes[1].config
+assert(highlight.label=='Highlight hand' and highlight.ref_value=='highlightHand')
+assert(highlight.ref_table.highlightHand==true)
+for _,enabled in ipairs({false,true}) do
+    highlight.ref_table.highlightHand=enabled
+    highlight.callback(enabled)
+    assert(files['BalatroPilot/highlightHand.txt']==(enabled and '1' or '0'))
+end
 for i,key in ipairs({'showWin','showBlind'}) do
     local opt=options[i+1].config
     assert(opt.ref_value==key and opt.ref_table[key]==false)

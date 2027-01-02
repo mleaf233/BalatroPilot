@@ -142,4 +142,23 @@ love.keypressed('f10')
 save(root..'alive.txt','0')
 tick() tick(61)
 assert(b.error and not b.auto)
+-- An asymmetric permutation distinguishes current card numbers from destinations.
+local third,left,right={ability={}},{ability={}},{ability={}}
+hand.cards={forced,other,third}
+G.jokers.cards={left,right}
+chips=3
+save(root..'alive.txt',tostring(os.time()))
+love.keypressed('f9')
+tick() tick()
+save(root..'reply.txt',assert(b.token)..'|PlayHand|0|1,2|-|20|L|3,1,2/2,1|JM|460|980')
+tick()
+local preview=assert(b.move).layout
+assert(table.concat(preview.hand.order,',')=='3,1,2' and table.concat(preview.jokers.order,',')=='2,1')
+assert(not b.auto and plays==1 and hand.cards[1]==forced and hand.cards[3]==third)
+assert(G.jokers.cards[1]==left and #hand.highlighted==1 and hand.highlighted[1]==forced)
+love.keypressed('f9')
+tick()
+assert(plays==2 and hand.cards[1]==third and hand.cards[2]==forced and hand.cards[3]==other)
+assert(G.jokers.cards[1]==right and G.jokers.cards[2]==left)
+assert(#hand.highlighted==2 and forced.highlighted and third.highlighted and not other.highlighted)
 print('JimboMind recovery OK')

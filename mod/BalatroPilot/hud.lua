@@ -121,9 +121,14 @@ function H.draw(b,resultBar)
     g.origin()
     g.setShader()
     if a and not small then
-        local hand=a.layout and a.layout.hand or G.hand
-        for _,i in ipairs(a.ids) do marker(hand.cards[i],tint,pulse) end
-        marker(A.entity(a),tint,pulse)
+        if b.config.highlightHand then
+            local hand=a.layout and a.layout.hand or G.hand
+            for _,i in ipairs(a.ids) do marker(hand.cards[i],tint,pulse) end
+        end
+        -- Hand swaps use an entity index instead of the usual target list.
+        if b.config.highlightHand or (a.kind~='SwapHandLeft' and a.kind~='SwapHandRight') then
+            marker(A.entity(a),tint,pulse)
+        end
     end
     local font=G.LANG and G.LANG.font
     if not (font and font.FONT) then font={FONT=g.getFont()} end
@@ -274,14 +279,59 @@ function H.draw(b,resultBar)
         end
     end
     if G.SETTINGS.GAMESPEED > 4 then stats = stats..'    '..G.SETTINGS.GAMESPEED..'×' end
-    box(edge,8,64,268,35,6)
-    text(b.unsaved and '回放未保存，打开回放库重试' or stats,142,81,17,b.unsaved and red or white,250,true)
-    box(ink,8,104,268,79,7)
-    text(a and a.title or b.status,142,126,24,a and tint or white,248,true,true)
-    text(a and a.detail or b.hint or '等待牌桌稳定',142,155,17,dim,248,true)
-    local ratio = a and b.auto and (b.delay==0 and 1 or math.min(1,b.elapsed/b.delay)) or 0
-    box(base,16,173,252,4,2)
-    if ratio>0 then box(tint,16,173,252*ratio,4,2) end
+    -- Fit the preview in the existing suggestion area so the Step button stays put.
+    local preview = jimbo and b.config.orderSuggestions and not b.auto and not b.replay and a and a.layout
+    local hand = preview and preview.hand.order
+    local jokers = preview and preview.jokers.order
+    local both = hand and jokers
+    local statsHeight = both and 26 or 35
+    local top = 64+statsHeight+5
+    box(edge,8,64,268,statsHeight,6)
+    text(b.unsaved and '回放未保存，打开回放库重试' or stats,142,both and 77 or 81,17,b.unsaved and red or white,250,true)
+    box(ink,8,top,268,183-top,7)
+    if hand or jokers then
+        text(a.title,142,both and 108 or 119,21,tint,248,true,true)
+        text(a.detail,142,both and 130 or 143,16,dim,248,true)
+        local ranks={Ace='A',King='K',Queen='Q',Jack='J'}
+        local suits={Spades='♠',Hearts='♥',Clubs='♣',Diamonds='♦'}
+        local function orderRow(label,order,y,targets)
+            text(label,16,y,15,dim,68)
+            local step=math.min(24,180/#order)
+            local width=step-math.min(2,step*.2)
+            for i,from in ipairs(order) do
+                local x=88+(i-1)*step
+                local selected=targets[i]
+                box(selected and tint or edge,x,y-9,width,18,3)
+                local value=from
+                if label=='手牌顺序' then
+                    local card=preview.hand.cards[i]
+                    if not card or card.facing=='back' or not card.base or not card.base.value then
+                        value='?'
+                    else
+                        local base=card.base
+                        value=(ranks[base.value] or tostring(base.value))..(suits[base.suit] or '')
+                    end
+                end
+                text(value,x+width/2,y,16,selected and ink or white,width*.95,true)
+            end
+        end
+        if hand then
+            local targets={}
+            for _,i in ipairs(a.ids) do targets[i]=true end
+            orderRow('手牌顺序',hand,both and 151 or 168,targets)
+        end
+        if jokers then
+            local targets={}
+            if a.kind=='SellJoker' then targets[a.index]=true end
+            orderRow('小丑顺序',jokers,both and 171 or 168,targets)
+        end
+    else
+        text(a and a.title or b.status,142,126,24,a and tint or white,248,true,true)
+        text(a and a.detail or b.hint or '等待牌桌稳定',142,155,17,dim,248,true)
+        local ratio = a and b.auto and (b.delay==0 and 1 or math.min(1,b.elapsed/b.delay)) or 0
+        box(base,16,173,252,4,2)
+        if ratio>0 then box(tint,16,173,252*ratio,4,2) end
+    end
     if not predictions then
         local progress=b.route and (('第 %d / %d 步'):format(b.route.index or 0,#b.route.rows)) or ''
         local last=b.last and (L(b.last.title)..'  '..L(b.last.detail))

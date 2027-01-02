@@ -5,7 +5,7 @@ local seen={}
 local sawModel=false
 local auto,focused,b=false,true
 local function noop() end
-local current,drawn=nil,{}
+local current,colour,drawn=nil,nil,{}
 local function style(height,ascii)
     local face={
         getWidth=function(_,s) return utf8.len(s)*height/2 end,
@@ -19,7 +19,7 @@ local function style(height,ascii)
     return {FONT=face,squish=1,TEXT_HEIGHT_SCALE=.8,TEXT_OFFSET={x=0,y=-height/10}}
 end
 local pixel,chinese=style(200,true),style(140)
-G={C={},STAGES={RUN=1},STAGE=1,STATES={GAME_OVER=9},STATE=2,
+G={C={WHITE={}},STAGES={RUN=1},STAGE=1,STATES={GAME_OVER=9},STATE=2,
     LANG={font=chinese},FONTS={pixel,chinese},
     SETTINGS={GAMESPEED=1,language="zh_CN"},GAME={round_resets={ante=1},dollars=4}}
 love={
@@ -38,12 +38,13 @@ love={
             return path:find('alive') and tostring(os.time()) or 'V4'
         end},
     graphics={
-        origin=noop,push=noop,pop=noop,setShader=noop,setColor=noop,rectangle=noop,polygon=noop,
+        origin=noop,push=noop,pop=noop,setShader=noop,rectangle=noop,polygon=noop,
+        setColor=function(c) colour=c end,
         setFont=function(face) current=face end,getFont=function() return chinese.FONT end,
         scale=noop,getDimensions=function() return w,h end,
         translate=function(a,b) x,y=a,b end,
         print=function(s,left,top,_,sx,sy)
-            drawn[s]={face=current,x=left,y=top,sx=sx,sy=sy,w=current:getWidth(s)*sx}
+            drawn[s]={face=current,colour=colour,x=left,y=top,sx=sx,sy=sy,w=current:getWidth(s)*sx}
             seen[s]=true
             if s=='U33550' then sawModel=true end
             if s=='顾问' or s=='离线' or s=='持续托管' or s=='托管中' then auto=s~='顾问' and s~='离线' end
@@ -53,9 +54,9 @@ love={
 loadMod('locale')
 loadMod('history')
 package.loaded['balatropilot.snapshot']={}
-package.loaded['balatropilot.actions']={entity=noop}
+loadMod('actions')
 package.loaded['balatropilot.recorder']={update=noop}
-loadMod('jimbo')
+local J=loadMod('jimbo')
 local H=loadMod('hud')
 local draw=H.draw
 function H.draw(state,resultBar)
@@ -71,6 +72,48 @@ assert(auto and x==1298 and y==288)
 assert(sawModel and b.mode=='U33550')
 assert(drawn.U33550.face==chinese.FONT and drawn.F9.face==chinese.FONT)
 assert(not seen['胜率'] and not seen['过盲率'])
+-- Drawing suggestions must never change the player's selection. Track the
+-- centres of outlined cards, including a replay with a different hand order.
+do
+    local function card(left)
+        return {VT={x=left,y=0,w=2,h=3}}
+    end
+    local first,second,item=card(1),card(4),card(8)
+    G.ROOM,G.TILESIZE,G.TILESCALE={T={x=0,y=0}},1,1
+    G.hand={cards={first,second},highlighted={first}}
+    G.consumeables={cards={item}}
+    local g=love.graphics
+    g.rotate,g.setLineWidth=noop,noop
+    local function markers(kind,ids,index,expected)
+        local centres={}
+        g.rectangle=function(mode)
+            if mode=='line' then centres[#centres+1]=x end
+        end
+        b.move={kind=kind,ids=ids,index=index,title=kind,detail='',
+            layout={hand={area=G.hand,cards={second,first}}}}
+        love.draw()
+        assert(not b.noHud and #centres==#expected,kind)
+        for i,centre in ipairs(centres) do assert(centre==expected[i],kind) end
+        assert(#G.hand.highlighted==1 and G.hand.highlighted[1]==first)
+    end
+    assert(b.config.highlightHand)
+    markers('PlayHand',{1},0,{5})
+    markers('SwapHandRight',{},1,{5})
+    markers('UseConsumable',{2},1,{2,9})
+    b.config.highlightHand=false
+    markers('PlayHand',{1},0,{})
+    markers('Discard',{1,2},0,{})
+    markers('SwapHandLeft',{},2,{})
+    markers('SwapHandRight',{},1,{})
+    markers('UseConsumable',{2},1,{9})
+    b.replay=true
+    markers('PlayHand',{1},0,{})
+    b.config.highlightHand=true
+    markers('PlayHand',{1},0,{5})
+    b.move,b.replay=nil,false
+    g.rectangle=noop
+    G.hand,G.consumeables,G.ROOM=nil,nil,nil
+end
 b.forecast,b.blindRate=420,990
 local function check(mode,win,blind)
     b.mode,b.config.showWin,b.config.showBlind=mode,win,blind
@@ -83,6 +126,49 @@ end
 check('JimboMind-v2',false,true)
 check('JimboMind-v2',true,true)
 check('JimboMind-v2',true,false)
+-- Keep the action, odds and controls visible while previewing a manual step.
+do
+    local stepY=b.controls.f9.y
+    local first,second,third=
+        {base={value='Ace',suit='Spades'}},
+        {base={value='King',suit='Hearts'}},
+        {base={value='10',suit='Diamonds'}}
+    G.hand,G.jokers={cards={first,second,third}},{cards={{},{}}}
+    b.auto,b.config.highlightHand=false,false
+    local function preview(raw)
+        b.move={kind='PlayHand',ids={1,3},title='出牌',detail='预估 +250   可过关',layout=J.layout(raw)}
+        seen={}
+        love.draw()
+        assert(not b.hudRetry and not b.noHud)
+        if not b.small then assert(b.controls.f9.y==stepY) end
+    end
+    preview('3,1,2/2,1')
+    assert(seen['手牌顺序'] and seen['小丑顺序'] and seen['预估 +250   可过关'] and seen['42.0%'])
+    assert(G.hand.cards[1]==first and G.hand.cards[2]==second and G.hand.cards[3]==third)
+    preview('3,1,2/1,2')
+    assert(seen['手牌顺序'] and not seen['小丑顺序'])
+    assert(drawn['10♦'].x<drawn['A♠'].x and drawn['A♠'].x<drawn['K♥'].x)
+    -- Targets 1 and 3 after reordering refer to the original third and second cards.
+    assert(drawn['10♦'].colour~=G.C.WHITE and drawn['A♠'].colour==G.C.WHITE and drawn['K♥'].colour~=G.C.WHITE)
+    preview('1,2,3/2,1')
+    assert(not seen['手牌顺序'] and seen['小丑顺序'])
+    b.move.kind,b.move.index,b.move.ids='SellJoker',1,{}
+    love.draw()
+    assert(drawn['2'].colour~=G.C.WHITE and drawn['1'].colour==G.C.WHITE)
+    preview('1,2,3/1,2')
+    assert(not seen['手牌顺序'] and not seen['小丑顺序'])
+    G.SETTINGS.language='en-us'
+    preview('3,1,2/2,1')
+    assert(seen['Hand order'] and seen['Joker order'])
+    b.small=true
+    preview('3,1,2/2,1')
+    assert(not seen['Hand order'] and not seen['Joker order'])
+    b.small,b.auto,b.config.highlightHand=false,true,true
+    preview('3,1,2/2,1')
+    assert(not seen['Hand order'] and not seen['Joker order'])
+    G.SETTINGS.language='zh_CN'
+    G.hand,G.jokers,b.move=nil,nil,nil
+end
 check('U33550',true,true)
 check('U33550',false,false)
 -- Translate button labels independently of their keyboard hints.
@@ -286,12 +372,13 @@ checkSize(75,64)
 tap('f10')
 assert(not b.auto and not b.loop and not b.move)
 -- Simulate a fresh mobile launch with and without a previously saved size.
-local function reload(saved,expected)
+local function reload(saved,expected,highlight)
     G.STATE,G.SETTINGS.paused,G.OVERLAY_MENU=2,false,nil
     G.F_MOBILE_UI=false
     love.system={getOS=function() return 'Android' end}
     love.filesystem.read=function(path)
         if path=='BalatroPilot/hud_scale.txt' then return saved end
+        if path=='BalatroPilot/highlightHand.txt' then return highlight end
     end
     love.draw,love.update,love.quit=noop,noop,nil
     b=nil
@@ -302,11 +389,12 @@ local function reload(saved,expected)
     loadMod('advisor')
     love.draw()
     assert(b.config.hudScale==expected and not b.noHud)
+    assert(b.config.highlightHand==(highlight~='0'))
     checkSize(expected,270)
 end
 reload(nil,75)
 reload('broken',75)
 reload('0',75)
-reload('151',75)
-reload('87',87)
+reload('151',75,'0')
+reload('87',87,'1')
 print('Advisor drag, touch controls and result bar OK')
