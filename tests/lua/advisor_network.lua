@@ -1,5 +1,5 @@
 -- Drive the real advisor with controllable worker queues. No file mailbox is available.
-local dir='mod/BalatroPilot/'
+local loadMod=dofile('tests/lua/load_mod.lua')
 local now,b,actions,board=0,nil,0,1
 local outgoing,incoming,saved
 local function noop() end
@@ -11,7 +11,7 @@ local function channel()
         clear=function(q) while #q>0 do table.remove(q) end end
     }
 end
-local worker=dofile(dir..'network.lua')
+local worker=loadMod('network')
 local key=string.rep('k',43)
 local url='https://example.test:8443'
 love={update=noop,draw=noop,keypressed=noop,window={hasFocus=yes},keyboard={isDown=noop},
@@ -35,11 +35,10 @@ love={update=noop,draw=noop,keypressed=noop,window={hasFocus=yes},keyboard={isDo
         end}}
 G={STAGES={RUN=1},STAGE=1,STATES={GAME_OVER=9},STATE=2,SETTINGS={},FUNCS={},
    GAME={round_resets={},stake=1,selected_back={effect={center={key='b_blue'}}}}}
-package.loaded['balatropilot.locale']=dofile(dir..'locale.lua')
-package.loaded['balatropilot.network']=worker
-local T=dofile(dir..'transport.lua')
-package.loaded['balatropilot.transport']=T
-package.loaded['balatropilot.jimbo']=dofile(dir..'jimbo.lua')
+loadMod('locale')
+loadMod('history')
+local T=loadMod('transport')
+loadMod('jimbo')
 package.loaded['balatropilot.snapshot']={phase=function() return 'shop' end,
     snapshot=function() return {} end,json=function() return '{"id":'..board..'}' end}
 package.loaded['balatropilot.hud']={draw=function(state) b=state end,describe=function() return 'play','' end}
@@ -48,7 +47,7 @@ package.loaded['balatropilot.actions']={
         if reply==token..'|NextRound' then return {kind='NextRound',win=500} end
     end,execute=function() actions=actions+1 end}
 package.loaded['balatropilot.recorder']={update=noop}
-dofile(dir..'advisor.lua')
+loadMod('advisor')
 local function tick(dt)
     now=now+(dt or .4)
     love.update(dt or .4)

@@ -1,7 +1,6 @@
 """Source dependency checks and Windows command shims, isolated from player data."""
 
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys

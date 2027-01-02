@@ -1,4 +1,4 @@
-local dir='mod/BalatroPilot/'
+local loadMod=dofile('tests/lua/load_mod.lua')
 local w,h,x,y=1600,900
 local clicks,moves,releases=0,0,0
 local seen={}
@@ -50,20 +50,20 @@ love={
         end,
     }
 }
-package.loaded['balatropilot.locale']=dofile(dir..'locale.lua')
+loadMod('locale')
+loadMod('history')
 package.loaded['balatropilot.snapshot']={}
 package.loaded['balatropilot.actions']={entity=noop}
 package.loaded['balatropilot.recorder']={update=noop}
-package.loaded['balatropilot.jimbo']=dofile('mod/BalatroPilot/jimbo.lua')
-local H=dofile(dir..'hud.lua')
+loadMod('jimbo')
+local H=loadMod('hud')
 local draw=H.draw
 function H.draw(state,resultBar)
     b=state
     draw(state,resultBar)
 end
-package.loaded['balatropilot.hud']=H
-package.loaded['balatropilot.transport']=dofile(dir..'transport.lua')
-dofile(dir..'advisor.lua')
+loadMod('transport')
+loadMod('advisor')
 love.update(.1)
 love.keypressed('f10')
 love.draw()
@@ -295,12 +295,11 @@ local function reload(saved,expected)
     end
     love.draw,love.update,love.quit=noop,noop,nil
     b=nil
-    package.loaded['balatropilot.hud']=dofile(dir..'hud.lua')
-    package.loaded['balatropilot.transport']=dofile(dir..'transport.lua')
-    local hud=package.loaded['balatropilot.hud']
+    local hud=loadMod('hud')
+    loadMod('transport')
     local render=hud.draw
     hud.draw=function(state,bar) b=state render(state,bar) end
-    dofile(dir..'advisor.lua')
+    loadMod('advisor')
     love.draw()
     assert(b.config.hudScale==expected and not b.noHud)
     checkSize(expected,270)

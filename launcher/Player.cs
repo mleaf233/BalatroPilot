@@ -151,6 +151,13 @@ internal sealed class Player(string root, string save)
         Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
         Directory.Move(Mod,backup);
     }
+    private static readonly string[] RequiredModFiles = [
+        "lovely.toml", "smods.json", "smods.lua", "advisor.lua",
+        "actions.lua", "aead.lua", "connection.lua", "history.lua", "hud.lua", "jimbo.lua",
+        "lan.lua", "library.lua", "locale.lua", "network.lua", "recorder.lua", "route.lua",
+        "snapshot.lua", "transport.lua"
+    ];
+
     // The replay-only install runs without Python. Stage outside the Mods tree.
     public void InstallMod()
     {
@@ -159,8 +166,8 @@ internal sealed class Player(string root, string save)
         if(Directory.Exists(legacy)) throw new IOException("Legacy mod: "+legacy);
         var files=Directory.GetFiles(FileAt("mod/BalatroPilot"))
             .Where(p=>Path.GetExtension(p) is ".lua" or ".toml" || Path.GetFileName(p)=="smods.json").ToArray();
-        foreach(var name in new[]{"advisor.lua","connection.lua","transport.lua","network.lua","lan.lua","aead.lua","locale.lua","actions.lua","route.lua","recorder.lua","library.lua","hud.lua","snapshot.lua","jimbo.lua","lovely.toml","smods.lua","smods.json"})
-            if(!files.Any(p=>Path.GetFileName(p)==name)) throw new FileNotFoundException(name);
+        foreach (var name in RequiredModFiles)
+            if (!files.Any(p => Path.GetFileName(p) == name)) throw new FileNotFoundException(name);
         using var meta=JsonDocument.Parse(File.ReadAllBytes(FileAt("mod/BalatroPilot/smods.json")));
         if(meta.RootElement.GetProperty("id").GetString()!="BalatroPilot") throw new InvalidDataException();
         if(files.All(p=>{

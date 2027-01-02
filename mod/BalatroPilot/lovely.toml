@@ -93,6 +93,12 @@ name = "balatropilot.library"
 
 [[patches]]
 [patches.module]
+source = "history.lua"
+before = "main.lua"
+name = "balatropilot.history"
+
+[[patches]]
+[patches.module]
 source = "hud.lua"
 before = "main.lua"
 name = "balatropilot.hud"

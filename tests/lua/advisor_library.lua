@@ -1,5 +1,5 @@
 -- Exercise the real library, click handlers, and queued run transition without starting Balatro.
-local dir='mod/BalatroPilot/'
+local loadMod=dofile('tests/lua/load_mod.lua')
 local files,now,b,started,full={},0,nil,nil,0
 local function noop() end
 local function run(seed,back,stake)
@@ -39,20 +39,21 @@ local function add(seed)
     local file=(seed:find('[A-Z]') and 'seed-' or '')..seed..'.tsv'
     files[file]='BNR1\t'..seed..'\tb_blue\t8\t1\r\nposition\tSelectBlind\t0\t-\r\n'
 end
-package.loaded['balatropilot.locale']=dofile(dir..'locale.lua')
+loadMod('locale')
+loadMod('history')
 package.loaded['balatropilot.snapshot']={phase=function() return nil end}
 package.loaded['balatropilot.actions']={}
-package.loaded['balatropilot.jimbo']=dofile('mod/BalatroPilot/jimbo.lua')
-package.loaded['balatropilot.route']=dofile(dir..'route.lua')
-package.loaded['balatropilot.library']=dofile(dir..'library.lua')
+loadMod('jimbo')
+loadMod('route')
+loadMod('library')
 package.loaded['balatropilot.hud']={draw=function(state)
     b=state
     b.panel={x=20,y=20,w=90,h=30}
     b.controls={settings=b.panel}
 end}
-package.loaded['balatropilot.connection']=dofile(dir..'connection.lua')
-package.loaded['balatropilot.transport']=dofile(dir..'transport.lua')
-dofile(dir..'advisor.lua')
+loadMod('connection')
+loadMod('transport')
+loadMod('advisor')
 local function tick(dt)
     dt=dt or .2
     now=now+dt
@@ -140,7 +141,7 @@ print('Advisor library: 108 routes, empty state, pagination, filter, resume, res
 -- The Steamodded tab is reachable before the first game exists.
 G.STAGE,G.GAME=0,nil
 SMODS={current_mod={id='BalatroPilot'}}
-dofile(dir..'smods.lua')
+loadMod('smods')
 G.FUNCS.openModUI_BalatroPilot=function(e)
     assert(e.config.page=='config')
     G.OVERLAY_MENU=SMODS.current_mod.config_tab()

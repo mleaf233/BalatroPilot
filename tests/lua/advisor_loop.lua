@@ -1,4 +1,4 @@
-local dir='mod/BalatroPilot/'
+local loadMod=dofile('tests/lua/load_mod.lua')
 local now,starts,online,b=0,0,true
 local mode='U33550'
 local function noop() end
@@ -39,7 +39,8 @@ love={update=noop,draw=noop,keypressed=noop,mousepressed=noop,window={hasFocus=f
         if path:find('alive') then return online and tostring(os.time()) or nil end
         return mode
     end}}
-package.loaded['balatropilot.locale']=dofile(dir..'locale.lua')
+loadMod('locale')
+loadMod('history')
 package.loaded['balatropilot.snapshot']={phase=function() return 'selecting_hand' end,
     snapshot=function() return {} end,json=function() return '{}' end}
 package.loaded['balatropilot.actions']={parse=function() return {kind='PlayHand',win=(mode=='V4' or mode=='U33550') and 500 or nil} end,
@@ -49,10 +50,10 @@ package.loaded['balatropilot.hud']={describe=function() return 'play','hand' end
     b.panel={x=10,y=10,w=50,h=25}
     b.controls={settings=b.panel}
 end}
-package.loaded['balatropilot.jimbo']=dofile('mod/BalatroPilot/jimbo.lua')
-package.loaded['balatropilot.connection']=dofile(dir..'connection.lua')
-package.loaded['balatropilot.transport']=dofile(dir..'transport.lua')
-dofile('mod/BalatroPilot/advisor.lua')
+loadMod('jimbo')
+loadMod('connection')
+loadMod('transport')
+loadMod('advisor')
 local function tick(dt)
     now=now+(dt or .2)
     love.update(dt or .2)

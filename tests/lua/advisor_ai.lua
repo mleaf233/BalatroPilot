@@ -1,5 +1,6 @@
 -- Exercise the real dispatcher, callback recorder, route parser and playback together.
-local dir,root='mod/BalatroPilot/','BalatroPilot/'
+local loadMod=dofile('tests/lua/load_mod.lua')
+local root='BalatroPilot/'
 local files,now,b,plays={},0,nil,0
 local function noop() end
 local function yes() return true end
@@ -36,7 +37,7 @@ G={STAGES={RUN=1},STAGE=1,STATES={GAME_OVER=9},STATE=2,SETTINGS={},CONTROLLER={}
             assert(#G.hand.highlighted==1)
             plays=plays+1
         end}}
-local S=dofile(dir..'snapshot.lua')
+local S=loadMod('snapshot')
 S.phase=function() return 'selecting_hand' end
 S.inputPhase=S.phase
 S.snapshot=function()
@@ -47,18 +48,18 @@ S.snapshot=function()
     return {phase=S.phase(),hand=cards,jokers={},consumables={},
         game={ante=8,dollars=4,round=20,chips=0},blind={key='bl_final_leaf'}}
 end
-package.loaded['balatropilot.locale']=dofile(dir..'locale.lua')
-package.loaded['balatropilot.snapshot']=S
+loadMod('locale')
+loadMod('history')
 package.loaded['balatropilot.hud']={describe=function(a) return a.kind,'' end,draw=function(state) b=state end}
 for _,name in ipairs({'actions','route','recorder','jimbo'}) do
-    package.loaded['balatropilot.'..name]=dofile(dir..name..'.lua')
+    loadMod(name)
 end
 local R=require('balatropilot.route')
 local M=require('balatropilot.recorder')
 files[root..'alive.txt']=tostring(os.time())
 files[root..'continuous.txt']='1'
-package.loaded['balatropilot.transport']=dofile(dir..'transport.lua')
-dofile(dir..'advisor.lua')
+loadMod('transport')
+loadMod('advisor')
 local function tick(dt)
     now=now+(dt or .5)
     love.update(dt or .5)

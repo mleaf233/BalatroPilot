@@ -1,5 +1,5 @@
 -- Navigate the native settings and live status from the main menu and the table.
-local dir='mod/BalatroPilot/'
+local loadMod=dofile('tests/lua/load_mod.lua')
 local now,clip,saved,writeFail,started=0,'',nil,false,0
 local input,output
 local key=string.rep('k',43)
@@ -36,12 +36,8 @@ function create_toggle(a) return {config=a} end
 function create_slider(a) return {config=a} end
 function UIBox_button(a) return {config=a} end
 function create_UIBox_generic_options(a) return {nodes=a.contents,config=a} end
-local function loadMod(name)
-    local mod=dofile(dir..name..'.lua')
-    package.loaded['balatropilot.'..name]=mod
-    return mod
-end
 loadMod('locale')
+loadMod('history')
 loadMod('connection')
 loadMod('network')
 loadMod('aead')
@@ -51,7 +47,7 @@ local T=loadMod('transport')
 
 for _,name in ipairs({'snapshot','actions','hud'}) do package.loaded['balatropilot.'..name]={} end
 package.loaded['balatropilot.recorder']={update=noop}
-dofile(dir..'advisor.lua')
+loadMod('advisor')
 local settings=require('balatropilot.settings')
 f.back=function() G.OVERLAY_MENU={nodes=settings.rows('back')} end
 local function ui()

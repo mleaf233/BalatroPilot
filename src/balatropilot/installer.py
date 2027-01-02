@@ -13,6 +13,15 @@ MARK = ".balatropilot"
 DATA = ("history.tsv", "continuous.txt", "manual-wins.txt", "jm_mouse.txt")
 
 
+def mod_files(source: Path) -> list[Path]:
+    """Select the same Mod payload for local installs and both release archives."""
+    return sorted(
+        path
+        for path in source.iterdir()
+        if path.is_file() and (path.suffix in (".lua", ".toml") or path.name == "smods.json")
+    )
+
+
 def _managed(path, marker):
     if path.is_symlink() or path.is_junction() or (path.exists() and not (path / marker).is_file()):
         raise FileExistsError(f"该目录不由安装器管理，请检查 {path}")
@@ -67,13 +76,18 @@ def install(save: Path):
     _managed(old, ".balatronet")
     _managed(dest, MARK)
     source = ROOT / "mod" / MOD
-    files = [p for p in source.iterdir() if p.suffix in (".lua", ".toml") or p.name == "smods.json"]
+    files = mod_files(source)
     if json.loads((source / "smods.json").read_bytes())["id"] != MOD:
         raise ValueError("Mod 标识不一致")
     mods.mkdir(parents=True, exist_ok=True)
     copied = migrate(save)
-    if not old.exists() and dest.exists() and all(
-        (dest / p.name).is_file() and (dest / p.name).read_bytes() == p.read_bytes() for p in files
+    if (
+        not old.exists()
+        and dest.exists()
+        and all(
+            (dest / p.name).is_file() and (dest / p.name).read_bytes() == p.read_bytes()
+            for p in files
+        )
     ):
         print(f"已安装 {MOD} {VERSION}，迁移 {copied} 个文件")
         return
@@ -108,8 +122,11 @@ def rollback(save: Path):
     if old.exists() or not dest.exists():
         raise ValueError("请检查当前安装，无法安全回退")
     backups = (save / MOD / "backups").glob(f"{LEGACY}-*")
-    previous = max((p for p in backups if (p / ".balatronet").is_file()),
-                   key=lambda p: p.stat().st_ctime_ns, default=None)
+    previous = max(
+        (p for p in backups if (p / ".balatronet").is_file()),
+        key=lambda p: p.stat().st_ctime_ns,
+        default=None,
+    )
     if previous is None:
         raise FileNotFoundError("没有找到旧版安装备份")
     _managed(previous, ".balatronet")

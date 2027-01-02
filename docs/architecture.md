@@ -1,4 +1,15 @@
-# 0.1.0 架构和兼容约定
+# 架构和兼容约定
+
+## 目录与入口
+
+| 目录 | 职责 |
+| --- | --- |
+| `mod/BalatroPilot/` | 游戏端 Lua 模块。新增模块时在 `lovely.toml` 注册，并更新启动器的 `RequiredModFiles`。 |
+| `src/balatropilot/` | Python 命令行、安装、顾问服务和模型适配器。 |
+| `launcher/` 和 `launchers/` | 前者是 Windows 图形启动器，后者是根目录命令脚本复用的批处理文件。 |
+| `scripts/` | 环境准备、模型安装、打包、版本写入和性能测试。 |
+| `profiles/`、`models/` 和 `runtime/` | 模型配置、权重及运行时。个人配置放在 `*.local.toml`。 |
+| `tests/` | Python 测试、Lua 游戏环境模拟及 LÖVE 通信测试。 |
 
 ## 模块边界
 
@@ -7,6 +18,9 @@
 - Python 入口在 src/balatropilot。registry.py 读取 profiles 和本机覆盖文件。适配器实现 `advise_snapshot(board, rejected, *, episode, session)` 和 `close()`，可选提供 `record()`。子进程按会话调用 `new_session()`，文件模式和单次检查使用默认会话。添加新引擎时在注册表加入明确的加载器，定义兼容的模式名和 Lua 侧能力。
 - 两个模型都通过 adapters/worker.py 在独立进程中加载。启动、推理默认分别限时 30 秒、38 秒，超时后销毁进程，下一次请求重新启动。JimboMind 调用 Rust 引擎和 Torch 模型。U33550 适配器加载安装器部署的 Jackdaw 和 balatro-ai 推理实现。每次只运行一个模型，启动锁置于数据目录。新模型采用不同的游戏动作、布局或评估字段时需要同步扩展游戏端。
 - 核心安装逻辑和回放播放器不导入推理库。可选 importer.py 仅在转换求解器 JSON 时需要 Jackdaw。
+- `history.lua` 记录托管对局并计算胜率，`recorder.lua` 记录可回放的动作。两者分别维护历史统计和回放文件。
+- `service.py` 管理模型生命周期和旧版文件通信。`network.py` 负责监听和传输，`sessions.py` 管理会话、去重和推理排队。两种通信方式共用 `inference.py` 解码请求、调用模型和记录本地诊断。
+- `installer.mod_files()` 统一选择 Python 安装器及两种发布包的 Mod 文件。发布流水线在临时检出目录按标签写入版本号。
 
 ## 顾问通信
 

@@ -82,9 +82,9 @@ def convert(board):
     for name in ("ancient", "castle"):
         if name + "_card" in cr:
             s[name] = cr[name + "_card"]["suit"]
-    for name, value in board["hands"].items():
+    for name, stats in board["hands"].items():
         if name in s["hands"]:
-            s["hands"][name].update(value)
+            s["hands"][name].update(stats)
     for area, field in (("hand", "hand_size"), ("joker", "joker_slots"), ("consumable", "consumable_slots")):
         s[area + "_limit"] = s[area + "_real_limit"] = g[field]
     for field, name in (("choices", "key"), ("states", "state"), ("tags", "tag")):

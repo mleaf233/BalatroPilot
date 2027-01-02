@@ -1,5 +1,5 @@
 -- Drive the actual file protocol, action predicates, scheduling and recovery with a mock game.
-local dir='mod/BalatroPilot/'
+local loadMod=dofile('tests/lua/load_mod.lua')
 local root='BalatroPilot/'
 local files,now,clicks,plays,uses,b={},0,0,0,0,nil
 local function noop() end
@@ -27,13 +27,11 @@ G={STAGES={RUN=1},STAGE=1,STATES={GAME_OVER=9},STATE=2,SETTINGS={},
     FUNCS={use_card=function() uses=uses+1 end,
         can_play=function(e) if allowed then e.config.button='play_cards_from_highlighted' end end,
         play_cards_from_highlighted=function() plays=plays+1 end}}
-package.loaded['balatropilot.locale']=dofile(dir..'locale.lua')
-local S=dofile(dir..'snapshot.lua')
-local J=dofile(dir..'jimbo.lua')
-package.loaded['balatropilot.snapshot']=S
-package.loaded['balatropilot.jimbo']=J
-local A=dofile(dir..'actions.lua')
-package.loaded['balatropilot.actions']=A
+loadMod('locale')
+loadMod('history')
+local S=loadMod('snapshot')
+local J=loadMod('jimbo')
+local A=loadMod('actions')
 package.loaded['balatropilot.recorder']={update=noop,cancel=noop}
 local crash=false
 package.loaded['balatropilot.hud']={describe=function(a) return a.kind,'' end,
@@ -45,8 +43,8 @@ S.snapshot=function()
     for i,c in ipairs(hand.cards) do cards[i]={forced=c==forced,ability={}} end
     return {hand=cards,jokers={},phase=S.phase(),chips=chips}
 end
-package.loaded['balatropilot.transport']=dofile(dir..'transport.lua')
-dofile(dir..'advisor.lua')
+loadMod('transport')
+loadMod('advisor')
 local function tick(dt)
     now=now+(dt or .4)
     love.update(dt or .4)

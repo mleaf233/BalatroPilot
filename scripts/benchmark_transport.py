@@ -1,7 +1,6 @@
 """Run the shipped LÖVE worker against a temporary TCP or paired LAN advisor."""
 
 import argparse
-from contextlib import closing, nullcontext
 import json
 import secrets
 import shutil
@@ -9,12 +8,12 @@ import subprocess
 import sys
 import tempfile
 import threading
+from contextlib import closing, nullcontext
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from balatropilot import lan
+from balatropilot import ROOT, lan
 from balatropilot.network import Endpoint, listeners
 from balatropilot.registry import get_profile, load_advisor
 

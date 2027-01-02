@@ -1,5 +1,5 @@
 -- Drive the real advisor loop with snapshots prepared by test_advisor_route.py.
-local dir='mod/BalatroPilot/'
+local loadMod=dofile('tests/lua/load_mod.lua')
 local rows=dofile(arg[1])
 local file=assert(io.open(arg[2],'rb'))
 local data=file:read('*a')
@@ -24,13 +24,12 @@ love={update=noop,draw=noop,keypressed=noop,graphics={push=noop,pop=noop},
 local S={phase=function() return rows[n].v.phase end,
          snapshot=function() return rows[n].v end,
          json=function() return n..'/'..rows[n].v.game.dollars end}
-package.loaded['balatropilot.locale']=dofile(dir..'locale.lua')
+loadMod('locale')
+loadMod('history')
 package.loaded['balatropilot.snapshot']=S
-package.loaded['balatropilot.jimbo']=dofile('mod/BalatroPilot/jimbo.lua')
-local A=dofile(dir..'actions.lua')
-package.loaded['balatropilot.actions']=A
-local R=dofile(dir..'route.lua')
-package.loaded['balatropilot.route']=R
+loadMod('jimbo')
+local A=loadMod('actions')
+local R=loadMod('route')
 G.GAME.pseudorandom.seed=seed:lower()
 assert(R.load(G.GAME).seed==seed)
 if seed=='12345678' then
@@ -70,8 +69,8 @@ A.execute=function(a)
     n=n+1
     if n<=#rows then board() else G.GAME.won=true end
 end
-package.loaded['balatropilot.transport']=dofile(dir..'transport.lua')
-dofile(dir..'advisor.lua')
+loadMod('transport')
+loadMod('advisor')
 local function tick()
     now=now+2
     love.update(2)

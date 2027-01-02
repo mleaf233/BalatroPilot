@@ -10,6 +10,8 @@
 4. 在手机或其他电脑的游戏内打开「设置 → AI 连接 → 连接远程 AI」（电脑端为「远程 AI」），点「粘贴连接码」，核对 IP 和端口后确认。看到「已连接 / 局域网 AI」即可使用。
 5. 在运行脚本的电脑上玩时，选择「本机 AI」，无需粘贴连接码。
 
+**重启后连接码相同是正常的。** 同一用户重启服务或切换模型时，默认会复用局域网密钥。只要电脑的 IP、端口和密钥都没变，其他设备就能继续用原来的码。同一 Wi-Fi 下的不同电脑各自生成密钥。
+
 **连不上时**，确认两台设备在同一子网，关闭访客网络的设备隔离或改用家庭 Wi-Fi。检查电脑防火墙是否允许该专用网络访问 TCP 27842。电脑 IP 变化后，请点「更换服务器」粘贴新码。
 
 ## 脚本参数
@@ -49,7 +51,7 @@
 
 Run either model script on a Windows x64 PC. First run prepares the model. **1 Local** (Enter) installs the mod on that PC. **2 LAN** and **3 Public HTTPS** need no game or launcher on the host.
 
-**LAN** — Choose the adapter connected to the same router as the phone. Allow TCP 27842 on your trusted private network only. Keep the window open and privately copy the whole `lan://` line. Use the standalone mod on the phone. Open **Settings → AI connection → Connect to remote AI → Paste connection code**, verify the address and connect. On the host PC choose **Local AI**. On other PCs choose **Remote AI**. If needed, check subnet, guest isolation and firewall settings. Paste a new code if the PC's IP changes.
+**LAN** — Choose the adapter connected to the same router as the phone. Allow TCP 27842 on your trusted private network only. Keep the window open and privately copy the whole `lan://` line. Use the standalone mod on the phone. Open **Settings → AI connection → Connect to remote AI → Paste connection code**, verify the address and connect. On the host PC choose **Local AI**. On other PCs choose **Remote AI**. If needed, check subnet, guest isolation and firewall settings. The same user can restart the service or switch models without pairing again. Paste a new code if the host IP, port or access key changes.
 
 **Multiple players** — The host and remote devices can play at once. Four slots are available by default, including one reserved for the host. Use `--max-clients 8` for eight slots. Press S in the Windows console for connection details. LAN and public modes update an existing managed mod. Restart the game after updates.
 

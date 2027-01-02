@@ -1,13 +1,48 @@
-from hashlib import sha256
-from io import BytesIO
 import json
 import shutil
 import tomllib
+from hashlib import sha256
+from io import BytesIO
+from zipfile import ZipFile
 
 import pytest
 
-from balatropilot import ROOT
-from scripts import release, setup_models
+from balatropilot import MOD, ROOT, VERSION
+from balatropilot.installer import MARK, install
+from scripts import package_mod, package_player, release, setup_models
+
+
+def test_packages_match_installed_mod(tmp_path):
+    # Build both archives without running dotnet or writing into the real dist directory.
+    source = ROOT / "mod" / MOD
+    checkout = tmp_path / "checkout"
+    shutil.copytree(source, checkout / "mod" / MOD)
+    (checkout / "mod" / MOD / "connection.txt").write_text("local settings")
+    standalone = package_mod.package(checkout)
+    player = tmp_path / "player.zip"
+    exe = tmp_path / "launcher.exe"
+    exe.touch()
+    package_player.write_archive(player, exe, ROOT)
+    install(tmp_path)
+    dest = tmp_path / "Mods" / MOD
+    expected = {p.name: p.read_bytes() for p in dest.iterdir()}
+    assert expected[MARK] == VERSION.encode()
+    assert "history.lua" in expected and "connection.txt" not in expected
+
+    with ZipFile(standalone) as archive:
+        assert {n: archive.read(n) for n in archive.namelist()} == {
+            f"{MOD}/{name}": data for name, data in expected.items()
+        }
+    with ZipFile(player) as archive:
+        prefix = f"{MOD}/resources/"
+        resources = {n.removeprefix(prefix) for n in archive.namelist() if n.startswith(prefix)}
+        assert "scripts/check_dev.py" not in resources
+        assert not any(name.endswith(".local.toml") for name in resources)
+        assert {"src/balatropilot/sessions.py", "src/balatropilot/inference.py"} <= resources
+        mod = f"mod/{MOD}/"
+        assert {
+            n.removeprefix(mod): archive.read(prefix + n) for n in resources if n.startswith(mod)
+        } == {name: data for name, data in expected.items() if name != MARK}
 
 
 def test_stamp_release(tmp_path):
@@ -21,7 +56,7 @@ def test_stamp_release(tmp_path):
     mod = json.loads((tmp_path / "mod/BalatroPilot/smods.json").read_bytes())
     assert project["project"]["version"] == mod["version"] == "2.10.3"
     assert next(p for p in lock["package"] if p["name"] == "balatropilot")["version"] == "2.10.3"
-    assert '<Version>2.10.3</Version>' in (tmp_path / "launcher/BalatroPilot.csproj").read_text()
+    assert "<Version>2.10.3</Version>" in (tmp_path / "launcher/BalatroPilot.csproj").read_text()
     assert 'VERSION = "2.10.3"' in (tmp_path / "src/balatropilot/__init__.py").read_text()
 
 
